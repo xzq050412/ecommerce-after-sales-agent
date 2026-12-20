@@ -63,6 +63,7 @@
 | | `create_reship(order_id, items, address)` | 写 | 补发 |
 | | `create_exchange(order_id, items)` | 写 | 换货 |
 | | `create_price_protection(order_id, idempotency_key)` | 写 | 价保退差价 |
+| | `create_courier_ticket(order_id, issue_type, idempotency_key)` | 写 | 转快递核实工单（揽收超时/丢件/派送失败）；需确认 + 幂等 + 审计 |
 | | `escalate_ticket(ticket_id, summary)` | 写（转人工） | 带摘要转人工 |
 | `kb-mcp` | `search_policy(query, category, top_k)` | 只读 | 混合检索 + rerank，返回带引用的 chunk |
 | | `get_policy_doc(doc_id)` | 只读 | 读完整文档 |
@@ -85,7 +86,8 @@
 2. 工具返回可重试错误 → 指数退避重试（最多 2 次），仍失败则把错误信息交给模型反思
 3. Reflection：模型根据失败 Observation 生成"错在哪 + 下一步怎么改"再重试（限制次数）
 4. Verifier 独立复核：政策引用是否存在、金额是否与规则引擎一致、动作是否越权、是否该转人工
-5. 熔断兜底：超过重试/反思上限 → 带摘要转人工，绝不带着不确定去执行写操作
+5. **运行时经验库（RSI 在线部分）**：纠错成功后把 `(失败模式, 错误上下文摘要, 修正动作)` 写入经验库；下次遇到相似错误时检索 top-k 注入为反思提示（few-shot），让系统"记住上次是怎么错的"
+6. 熔断兜底：超过重试/反思上限 → 带摘要转人工，绝不带着不确定去执行写操作
 
 **确定性规则**：退款金额、是否可无理由退货等判定由规则引擎/工具返回，LLM 不自行计算。
 
@@ -117,6 +119,10 @@
 - **前缀缓存**：system prompt 与工具定义保持稳定顺序
 
 ## 8. RSI 闭环（轨迹驱动的自改进）
+
+**在线部分（运行时，Week 2 起）**：纠错成功后写入经验库；相似错误出现时检索 top-k 经验注入反思提示，见 §4 第 5 条。
+
+**离线部分（轨迹驱动）**：
 
 ```
 每条 run 落 trace
