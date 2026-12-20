@@ -212,7 +212,7 @@ def calc_refund_quote(
     bearer_text = {
         "buyer": "退回运费由买家承担（包邮商品仅承担退回一程）",
         "seller": "往返运费由卖家承担",
-        "platform_insurance": "本单有退货包运费/运费险，由平台或保险补贴首重运费",
+        "platform_insurance": "本单有运费险类保障（卖家赠送的退货运费保障标识或订单运费险），由平台或保险补贴首重运费",
     }[quote["shipping_bearer"]]
     extra = ""
     if quote["requires_approval"]:

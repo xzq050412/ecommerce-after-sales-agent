@@ -108,7 +108,7 @@ python -m as_agent.mcp_servers.aftersale_server
 python -m as_agent.mcp_servers.kb_server
 ```
 
-**仿真实况**（`scripts/seed_data.py` 输出）：72 商品、50 用户、371 订单（覆盖 32 类边界场景标签）、87 篇政策文档 / 133 个 chunk。时间基准固定为 `SIM_NOW=2026-12-20T12:00:00`，保证评测可复现。
+**仿真实况**（`scripts/seed_data.py` 输出）：72 商品、50 用户、371 订单（覆盖 32 类边界场景标签）、87 篇政策文档 / 138 个 chunk。时间基准固定为 `SIM_NOW=2026-12-20T12:00:00`，保证评测可复现。
 
 ## 文档
 

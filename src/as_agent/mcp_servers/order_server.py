@@ -41,7 +41,7 @@ def get_logistics(order_id: str) -> dict:
 
 @server.tool()
 def get_product(sku_id: str) -> dict:
-    """查询商品信息：价格、当前促销、是否生鲜/定制/拆封不适用无理由、退货包运费、价保天数。"""
+    """查询商品信息：价格、当前促销、是否生鲜/定制/拆封不适用无理由、退货运费保障标识（运费险类）、价保天数。"""
     with session_scope() as session:
         data = queries.get_product(session, sku_id)
         return data if data is not None else {"error": "product_not_found", "sku_id": sku_id}
