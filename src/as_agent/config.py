@@ -1,0 +1,34 @@
+"""Application settings loaded from environment variables / .env file."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_env: str = "dev"
+
+    # LLM (OpenAI-compatible endpoint)
+    llm_base_url: str = "https://api.deepseek.com/v1"
+    llm_api_key: str = ""
+    llm_model: str = "deepseek-chat"
+    llm_small_model: str = "deepseek-chat"
+
+    # Embedding / rerank
+    embedding_model: str = "BAAI/bge-m3"
+    rerank_model: str = "BAAI/bge-reranker-v2-m3"
+
+    # Storage
+    database_url: str = "postgresql+psycopg://agent:agent@localhost:5432/after_sales"
+
+    # Observability (optional)
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "http://localhost:3000"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
