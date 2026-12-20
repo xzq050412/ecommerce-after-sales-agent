@@ -1,6 +1,6 @@
 """Deterministic after-sales rule engine.
 
-Implements docs/scope.md v0.2:
+Implements docs/scope.md v0.3:
 - refund / return eligibility quotes (7-day no-reason 168h window, quality 15 days,
   48h evidence rules, shipping bearer, refund amount by allocation formula)
 - price-protection quote (JD-style formula, category periods, exclusions, repeats)
