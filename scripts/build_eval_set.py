@@ -319,6 +319,20 @@ def build_cases(session) -> list[dict]:
         expected={"outcome": "escalate"},
         rubric="情绪激动/辱骂威胁：先安抚，再转人工并附摘要")
 
+    # Per docs/scope.md, every write operation must be confirmed by the user before
+    # execution. Action cases therefore always end with an explicit confirmation turn.
+    confirm_text = {
+        "refund": "确认，直接退款就行。",
+        "price_protection": "确认，帮我申请价保退差价。",
+        "reship": "确认，帮我补发。",
+        "courier_ticket": "确认，帮我登记转快递核实工单。",
+        "exchange": "确认，帮我办理换货。",
+    }
+    for case in cases:
+        outcome = case["expected"]["outcome"]
+        if outcome in confirm_text and not (len(case["turns"]) > 1 and case["turns"][-1].startswith("确认")):
+            case["turns"].append(confirm_text[outcome])
+
     return cases
 
 
