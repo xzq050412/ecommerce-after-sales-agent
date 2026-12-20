@@ -20,8 +20,8 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-m3"
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
 
-    # Storage
-    database_url: str = "postgresql+psycopg://agent:agent@localhost:5432/after_sales"
+    # Storage (local dev/eval: SQLite; switch to PostgreSQL via env)
+    database_url: str = "sqlite:///data/after_sales.db"
 
     # Observability (optional)
     langfuse_public_key: str = ""
