@@ -21,7 +21,9 @@ class Settings(BaseSettings):
     llm_model: str = "deepseek-chat"
     llm_small_model: str = "deepseek-chat"
 
-    # Embedding / rerank
+    # Embedding / rerank (SiliconFlow OpenAI-compatible endpoints)
+    embedding_base_url: str = "https://api.siliconflow.cn/v1"
+    embedding_api_key: str = ""
     embedding_model: str = "BAAI/bge-m3"
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
 
