@@ -1,0 +1,140 @@
+# 系统架构设计（Architecture）
+
+## 1. 总览
+
+```
+                       ┌──────────────────────────────────────────────┐
+  用户 ──对话──▶ FastAPI │  会话层：加载 Memory → 上下文预算管理器        │
+                       └──────────────────────┬───────────────────────┘
+                                              ▼
+                                     ┌─────────────────┐
+                                     │   Supervisor     │  分诊 / 拆解 / 路由
+                                     └──┬────┬────┬─────┘
+                        ┌───────────────┘    │    └───────────────┐
+                        ▼                    ▼                    ▼
+               ┌────────────────┐   ┌────────────────┐   ┌────────────────┐
+               │ 政策检索 Agent  │   │ 订单执行 Agent  │   │  （简单工单直接    │
+               │   RAG + 引用    │   │  写操作 + 确认  │   │    Supervisior 处理）│
+               └───────┬────────┘   └───────┬────────┘   └────────────────┘
+                       │                    │
+                       ▼                    ▼
+               ┌────────────────┐   ┌────────────────┐
+               │    kb-mcp      │   │ order-mcp (只读) │
+               │ 政策/FAQ 检索   │   │ aftersale-mcp(写)│
+               └────────────────┘   └────────────────┘
+                       │                    │
+                       └─────────┬──────────┘
+                                 ▼
+                        ┌────────────────┐
+                        │   Verifier     │ 政策合规 / 金额 / 权限 / 越权
+                        └───────┬────────┘
+                                ▼
+               RESOLVED / 待确认执行 / ESCALATED（带摘要转人工）
+
+   全过程 → Trace（步骤、工具调用、token、Verifier 结论、结果）
+               → 失败挖掘 → 改进 prompt/工具/检索 → 回归评测（RSI 闭环）
+```
+
+## 2. 模块职责
+
+| 路径 | 职责 |
+|---|---|
+| `src/as_agent/llm/` | LLM 客户端封装：chat、tool calling、结构化输出、token 统计、小模型分流 |
+| `src/as_agent/trace/` | 轨迹持久化：每轮运行的输入、步骤、工具调用、token、时延、结果；对接 Langfuse |
+| `src/as_agent/agent/` | 手写 ReAct 主循环、工单状态机、自动纠错、Verifier、Supervisor 与子 Agent |
+| `src/as_agent/mcp_servers/` | 3 个 MCP Server，模拟企业系统边界 |
+| `src/as_agent/rag/` | 文档入库、切块、BM25 + 向量混合检索、rerank、引用约束 |
+| `src/as_agent/memory/` | 用户画像、历史工单、写入/合并/遗忘策略、PII 脱敏 |
+| `src/as_agent/context/` | token 预算、工具结果压缩、历史摘要、子 Agent 上下文隔离、前缀缓存 |
+| `src/as_agent/eval/` | golden set runner、规则校验、LLM-as-judge、指标与消融报告 |
+| `src/as_agent/api/` | FastAPI：对话接口、会话管理、trace 查看 |
+
+## 3. MCP Server 设计
+
+| Server | 工具 | 权限 | 说明 |
+|---|---|---|---|
+| `order-mcp` | `get_order(order_id)` | 只读 | 订单详情（商品、金额、分摊、状态） |
+| | `list_user_orders(user_id)` | 只读 | 用户订单列表 |
+| | `get_logistics(order_id)` | 只读 | 物流轨迹（原始 JSON 很长，需压缩） |
+| | `get_product(sku_id)` | 只读 | 商品属性（类目、是否生鲜/定制、当前价） |
+| | `calc_refund_quote(order_id, items, reason)` | 只读 | 规则引擎：算可退金额（确定性） |
+| `aftersale-mcp` | `create_return(order_id, items, reason)` | 写 | 创建退货单 |
+| | `create_refund(order_id, amount, reason, idempotency_key)` | 写 | 退款（幂等 + 审计） |
+| | `create_reship(order_id, items, address)` | 写 | 补发 |
+| | `create_exchange(order_id, items)` | 写 | 换货 |
+| | `create_price_protection(order_id, idempotency_key)` | 写 | 价保退差价 |
+| | `escalate_ticket(ticket_id, summary)` | 写（转人工） | 带摘要转人工 |
+| `kb-mcp` | `search_policy(query, category, top_k)` | 只读 | 混合检索 + rerank，返回带引用的 chunk |
+| | `get_policy_doc(doc_id)` | 只读 | 读完整文档 |
+
+约定：
+- 每个工具参数用 Pydantic 定义 schema；写工具必须带 `idempotency_key`
+- 工具调用写审计表（谁、何时、调用什么、参数摘要、结果）
+- 工具错误分两类：`retryable`（超时、限流、临时故障）与 `fatal`（参数错、权限不足、业务规则拒绝）
+
+## 4. Agent Loop 与自动纠错
+
+**主循环（手写）**：`Thought → Action(tool call) → Observation → ... → Final / Escalate`
+
+- 终止条件：到达终态 / 最大步数（默认 12）/ token 预算 / 超时 / 连续重复调用检测
+- 每步输出结构化：`{thought, action, action_input}` 或 `{final_answer}`
+
+**纠错分层（从便宜到贵）**：
+
+1. 工具参数 Pydantic 校验失败 → 把校验错误回传模型重填
+2. 工具返回可重试错误 → 指数退避重试（最多 2 次），仍失败则把错误信息交给模型反思
+3. Reflection：模型根据失败 Observation 生成"错在哪 + 下一步怎么改"再重试（限制次数）
+4. Verifier 独立复核：政策引用是否存在、金额是否与规则引擎一致、动作是否越权、是否该转人工
+5. 熔断兜底：超过重试/反思上限 → 带摘要转人工，绝不带着不确定去执行写操作
+
+**确定性规则**：退款金额、是否可无理由退货等判定由规则引擎/工具返回，LLM 不自行计算。
+
+## 5. RAG 设计
+
+- 入库：政策文档按语义段落切块（约 300–500 字，带重叠），metadata：`doc_id / category / doc_type / effective_date / version`
+- 检索：BM25 + 向量（bge-m3）混合 → RRF 融合 → rerank（bge-reranker-v2-m3）→ 取 top-k
+- 生成要求：回答必须引用 chunk 的 `doc_id`；检索无命中或低分 → 拒答/转人工/追问
+- 评估：检索命中率（recall@k）与生成忠实度分开统计
+
+## 6. Memory 设计
+
+| 类型 | 内容 | 存储 | 策略 |
+|---|---|---|---|
+| 会话短期 | 当前工单对话 | 内存 / Redis | 滑动窗口 + 摘要 |
+| 语义记忆 | 用户偏好、事实（"只用顺丰"、"已退货成功"） | Postgres | 写入去重、冲突时新覆盖旧、TTL |
+| 情景记忆 | 历史工单摘要、执行过的操作 | Postgres | 按用户检索最近 N 条；用于防重复退款 |
+| 程序记忆 | 流程性经验（可选，后期） | prompt 模板库 | 由 RSI 迭代沉淀为 few-shot |
+
+约束：手机号/地址等 PII 落库前脱敏；用户可查看/清除记忆（接口预留）。
+
+## 7. 上下文优化
+
+- **结构化状态代替原始历史**：每轮注入状态机摘要 + 槽位，而不是全量对话
+- **token 预算配额**：system 10% / 状态 10% / 历史 15% / 检索 20% / 工具结果 25% / 输出预留 20%
+- **工具结果压缩**：物流/订单 JSON 先抽取关键字段或摘要，原始内容只存 trace
+- **历史压缩**：超过阈值时由小模型摘要
+- **子 Agent 隔离**：分诊/检索只回传结论与引用，不回传完整过程
+- **前缀缓存**：system prompt 与工具定义保持稳定顺序
+
+## 8. RSI 闭环（轨迹驱动的自改进）
+
+```
+每条 run 落 trace
+   → 失败自动归类（意图误判 / 检索未命中 / 规则引用错 / 参数错 / 计算错 /
+                   循环 / 幻觉承诺 / 该转不转 / 多轮遗忘）
+   → 针对最大失败类做改进（prompt / 工具描述 / 检索查询模板 / 新增确定性校验 / few-shot）
+   → 新增回归用例 → 全量回归评测 → 对比版本指标 → 记录曲线
+```
+
+- 评测集拆 `dev`（用于迭代）与 `test`（最后验收，防过拟合）
+- Prompt / 工具描述版本化管理，指标表按版本记录
+
+## 9. 技术栈
+
+- Python 3.11+ / FastAPI / Pydantic v2 / SQLAlchemy
+- PostgreSQL + pgvector（业务数据 + 向量 + 记忆 + trace 元数据一把梭）
+- OpenAI 兼容 API（DeepSeek / Qwen 等），小模型用于改写、摘要、归类
+- `mcp` Python SDK（FastMCP）实现 MCP Server
+- bge-m3 + bge-reranker-v2-m3；rank-bm25
+- Langfuse（可选自托管）+ 本地 trace 表
+- Streamlit 演示界面；pytest + 自研 runner 评测；Docker Compose 一键启动
