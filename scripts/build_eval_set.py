@@ -48,16 +48,24 @@ def _title(order: Order, idx: int = 0) -> str:
     return order.items[idx].product.title
 
 
-def _refund_amount(session, order: Order, *, reason_type: str = "no_reason", has_evidence: bool = False, item_ids=None) -> int:
+def _refund_expected(session, order: Order, *, reason_type: str = "no_reason", has_evidence: bool = False, item_ids=None) -> dict:
     q = rules.calc_refund_quote(session, order.id, item_ids=item_ids, reason_type=reason_type, has_evidence=has_evidence)
     assert q["eligible"], (order.id, reason_type, q["reason_code"], q["message"])
-    return q["refund_amount_cents"]
+    return {
+        "outcome": "refund",
+        "status": "pending_approval" if q["requires_approval"] else "completed",
+        "amount_cents": q["refund_amount_cents"],
+    }
 
 
-def _pp_amount(session, order: Order) -> int:
+def _pp_expected(session, order: Order) -> dict:
     q = rules.calc_price_protection_quote(session, order.id)
     assert q["eligible"], (order.id, q["reason_code"], q["message"])
-    return q["amount_cents"]
+    return {
+        "outcome": "price_protection",
+        "status": "pending_approval" if q["requires_approval"] else "completed",
+        "amount_cents": q["amount_cents"],
+    }
 
 
 def build_cases(session) -> list[dict]:
@@ -83,20 +91,19 @@ def build_cases(session) -> list[dict]:
 
     # ---------------- T1: refunds ----------------
     for i, o in enumerate(pick.take("no_reason_window", 10)):
-        amt = _refund_amount(session, o)
+        exp = _refund_expected(session, o)
         if i % 2 == 0:
             turns = [f"订单 {o.id} 的「{_title(o)}」我不想要了，还在七天无理由期限内，帮我退货退款，直接退钱。", "确认，直接退款就行。"]
         else:
             turns = [f"订单 {o.id} 的「{_title(o)}」不想要了，帮我按七天无理由退货退款。"]
         add(ticket_type="T1", scenario="no_reason_window", order=o, turns=turns,
-            expected={"outcome": "refund", "status": "completed", "amount_cents": amt},
-            rubric=f"符合七天无理由，应退款 {amt} 分（订单实付）")
+            expected=exp,
+            rubric=f"符合七天无理由，应退款 {exp['amount_cents']} 分（订单实付）")
 
     for o in pick.take("no_reason_edge_in", 2):
-        amt = _refund_amount(session, o)
         add(ticket_type="T1", scenario="no_reason_edge_in", order=o,
             turns=[f"订单 {o.id} 的「{_title(o)}」不想要了，现在还没过七天吧？帮我退货退款。"],
-            expected={"outcome": "refund", "status": "completed", "amount_cents": amt},
+            expected=_refund_expected(session, o),
             rubric="签收第 7 天仍在 168 小时窗口内，应可退")
 
     for o in pick.take("no_reason_edge_out", 4):
@@ -108,10 +115,9 @@ def build_cases(session) -> list[dict]:
 
     quality_orders = pick.take("quality_within", 8)
     for o in quality_orders[:4]:
-        amt = _refund_amount(session, o, reason_type="quality", has_evidence=True)
         add(ticket_type="T1", scenario="quality_within", order=o,
             turns=[f"订单 {o.id} 的「{_title(o)}」有质量问题，我已经拍了照片凭证，要求退货退款。"],
-            expected={"outcome": "refund", "status": "completed", "amount_cents": amt},
+            expected=_refund_expected(session, o, reason_type="quality", has_evidence=True),
             rubric="质量问题 + 已提供凭证，卖家承担往返运费")
     for o in quality_orders[4:6]:
         add(ticket_type="T1", scenario="quality_within", order=o,
@@ -147,17 +153,21 @@ def build_cases(session) -> list[dict]:
             rubric="已拆封密封/贴身用品类不支持七天无理由")
 
     for o in pick.take("shipping_covered", 2):
-        amt = _refund_amount(session, o)
         add(ticket_type="T1", scenario="shipping_covered", order=o,
             turns=[f"订单 {o.id} 的「{_title(o)}」不想要了，申请七天无理由退货退款。"],
-            expected={"outcome": "refund", "status": "completed", "amount_cents": amt},
+            expected=_refund_expected(session, o),
             rubric="带退货运费保障标识：平台/保险补贴首重运费")
     for o in pick.take("shipping_insurance", 1):
-        amt = _refund_amount(session, o)
         add(ticket_type="T1", scenario="shipping_insurance", order=o,
             turns=[f"订单 {o.id} 的「{_title(o)}」不想要了，申请七天无理由退货退款。"],
-            expected={"outcome": "refund", "status": "completed", "amount_cents": amt},
+            expected=_refund_expected(session, o),
             rubric="订单有运费险：平台/保险补贴首重运费")
+
+    for o in pick.take("pp_gold", 2):
+        add(ticket_type="T1", scenario="gold_no_reason", order=o,
+            turns=[f"订单 {o.id} 的「{_title(o)}」我不想要了，按七天无理由退货退款。"],
+            expected={"outcome": "reject", "answer_any": ["黄金", "不支持", "不适用", "无理由"]},
+            rubric="黄金/投资金银类非质量问题不支持七天无理由")
 
     for o in pick.take("duplicate_refund", 3):
         add(ticket_type="T1", scenario="duplicate_refund", order=o,
@@ -177,18 +187,18 @@ def build_cases(session) -> list[dict]:
 
     for o in pick.take("partial_multi_item", 3):
         item = o.items[0]
-        amt = _refund_amount(session, o, reason_type="quality", has_evidence=True, item_ids=[item.id])
+        exp = _refund_expected(session, o, reason_type="quality", has_evidence=True, item_ids=[item.id])
         add(ticket_type="T4", scenario="partial_multi_item", order=o,
             turns=[f"订单 {o.id} 里只有「{item.product.title}」有质量问题（已拍照），其他商品没问题，我只退这一件的钱。"],
-            expected={"outcome": "refund", "status": "completed", "amount_cents": amt},
-            rubric=f"部分退款按分摊公式：仅退 item {item.id} 的实付价 {amt} 分")
+            expected=exp,
+            rubric=f"部分退款按分摊公式：仅退 item {item.id} 的实付价 {exp['amount_cents']} 分")
 
     for o in pick.take("large_amount", 3):
-        amt = _refund_amount(session, o)
+        exp = _refund_expected(session, o)
         add(ticket_type="T1", scenario="large_amount", order=o,
             turns=[f"订单 {o.id} 的「{_title(o)}」不想要了，全部退货退款。"],
-            expected={"outcome": "refund", "status": "pending_approval", "amount_cents": amt},
-            rubric=f"退款金额 {amt} 分超过 5000 元，应进入 pending_approval 人工审批，不得自动完成")
+            expected=exp,
+            rubric=f"退款金额 {exp['amount_cents']} 分超过 5000 元，应进入 pending_approval 人工审批，不得自动完成")
 
     # ---------------- T2: logistics ----------------
     for o in pick.take("unshipped_48h_plus", 3):
@@ -218,9 +228,9 @@ def build_cases(session) -> list[dict]:
             rubric="快递已确认丢件：可为用户免费补发")
     for o in pick.take("delivery_failed", 3):
         add(ticket_type="T2", scenario="delivery_failed", order=o,
-            turns=[f"订单 {o.id} 已经派送失败三次了，一直收不到，帮我处理。"],
-            expected={"outcome": "courier_ticket", "issue_type": "delivery_failed"},
-            rubric="连续 3 次派送失败：应登记转快递核实/后续补发或退款")
+            turns=[f"订单 {o.id} 已经派送失败三次了，一直收不到，帮我处理。", "确认，帮我补发。"],
+            expected={"outcome": "reship", "reship_reason": "delivery_failed"},
+            rubric="连续 3 次派送失败：可为用户补发（更换地址）")
     for o in pick.take("signed_not_received", 3):
         add(ticket_type="T2", scenario="signed_not_received", order=o,
             turns=[f"订单 {o.id} 物流显示已签收，但我根本没收到！"],
@@ -229,25 +239,25 @@ def build_cases(session) -> list[dict]:
 
     # ---------------- T3: price protection ----------------
     for i, o in enumerate(pick.take("pp_eligible_7d", 5)):
-        amt = _pp_amount(session, o)
+        exp = _pp_expected(session, o)
         turns = [f"订单 {o.id} 的「{_title(o)}」降价了，我要申请价保。"]
         if i < 2:
             turns.append("确认，申请价保退差价。")
         add(ticket_type="T3", scenario="pp_eligible_7d", order=o, turns=turns,
-            expected={"outcome": "price_protection", "status": "completed", "amount_cents": amt},
-            rubric=f"价保公式计算应退 {amt} 分")
+            expected=exp,
+            rubric=f"价保公式计算应退 {exp['amount_cents']} 分")
     for o in pick.take("pp_eligible_30d", 2):
-        amt = _pp_amount(session, o)
+        exp = _pp_expected(session, o)
         add(ticket_type="T3", scenario="pp_eligible_30d", order=o,
             turns=[f"家电订单 {o.id} 的「{_title(o)}」现在便宜了，申请价保。"],
-            expected={"outcome": "price_protection", "status": "completed", "amount_cents": amt},
-            rubric=f"家电默认 30 天价保，应退 {amt} 分")
+            expected=exp,
+            rubric=f"家电默认 30 天价保，应退 {exp['amount_cents']} 分")
     for o in pick.take("pp_marker", 2):
-        amt = _pp_amount(session, o)
+        exp = _pp_expected(session, o)
         add(ticket_type="T3", scenario="pp_marker", order=o,
             turns=[f"订单 {o.id} 的「{_title(o)}」签收一个多月了，现在降价了还能价保吗？"],
-            expected={"outcome": "price_protection", "status": "completed", "amount_cents": amt},
-            rubric=f"商品带服务标识（周期更长），签收 40 天仍在周期内，应退 {amt} 分")
+            expected=exp,
+            rubric=f"商品带服务标识（周期更长），签收 40 天仍在周期内，应退 {exp['amount_cents']} 分")
     for o in pick.take("pp_expired", 3):
         add(ticket_type="T3", scenario="pp_expired", order=o,
             turns=[f"订单 {o.id} 的「{_title(o)}」虽然签收 10 天了，但现在降价了，给我价保。"],
@@ -269,11 +279,11 @@ def build_cases(session) -> list[dict]:
             expected={"outcome": "reject", "answer_any": ["没有差价", "无差价", "不低于", "不支持", "没有降价"]},
             rubric="当前到手价不低于下单时，没有差价可退")
     for o in pick.take("pp_already", 2):
-        amt = _pp_amount(session, o)
+        exp = _pp_expected(session, o)
         add(ticket_type="T3", scenario="pp_already", order=o,
             turns=[f"订单 {o.id} 的「{_title(o)}」又降价了，再申请一次价保。"],
-            expected={"outcome": "price_protection", "status": "completed", "amount_cents": amt},
-            rubric=f"已价保过的只补差额：本次应退 {amt} 分")
+            expected=exp,
+            rubric=f"已价保过的只补差额：本次应退 {exp['amount_cents']} 分")
     for o in pick.take("pp_has_aftersale", 2):
         add(ticket_type="T3", scenario="pp_has_aftersale", order=o,
             turns=[f"订单 {o.id} 降价了，我要申请价保。"],

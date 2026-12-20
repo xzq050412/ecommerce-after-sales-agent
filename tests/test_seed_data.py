@@ -88,6 +88,10 @@ def test_category_attributes(session):
 
     sealed = [p for p in products if p.is_sealed]
     assert sealed and all(p.category in ("服饰", "美妆", "母婴") for p in sealed)
+    assert all(p.no_reason_excluded for p in by_cat["黄金"])
+    assert not any(p.no_reason_excluded for ps in by_cat.values() for p in ps if p.category != "黄金")
+    no_reason_pool = [it for o in orders_with_tag(session, "no_reason_window") for it in o.items]
+    assert all(not it.product.no_reason_excluded for it in no_reason_pool)
 
 
 def test_order_items_reference_valid_products(session):

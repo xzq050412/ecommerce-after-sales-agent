@@ -219,6 +219,7 @@ _RESHIP_POLICY = {
     "damaged": P.POL_AS_DAMAGED,
     "wrong_item": P.POL_AS_WRONG,
     "lost": P.POL_LOG_LOST,
+    "delivery_failed": P.POL_LOG_FAILED,
 }
 _COURIER_ISSUE_TO_ANOMALY = {
     "pickup_timeout": "pickup_timeout_72h",
@@ -274,6 +275,11 @@ def create_reship(
             codes = {a["code"] for a in (summary or {}).get("anomalies", [])}
             if "lost_confirmed" not in codes:
                 raise ToolError("logistics_not_confirmed_lost", "尚未取得快递公司确认丢件，请先登记转快递核实，不得直接承诺补发")
+        if reship_reason == "delivery_failed":
+            summary = get_logistics_summary(session, order_id, now=ts)
+            codes = {a["code"] for a in (summary or {}).get("anomalies", [])}
+            if "delivery_failed_3x" not in codes:
+                raise ToolError("logistics_anomaly_not_found", "物流记录中未检测到连续 3 次派送失败，无法按派送失败补发")
 
         item_ids_out = [it.id for it in items]
         aftersale = Aftersale(

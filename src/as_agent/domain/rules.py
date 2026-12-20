@@ -33,7 +33,7 @@ DEFAULT_PRICE_PROTECTION_DAYS = 7
 CATEGORY_PRICE_PROTECTION_DAYS = {"家电": 30}
 
 QUALITY_REASONS = {"quality", "description_mismatch", "wrong_item"}
-VALID_REFUND_REASONS = {"no_reason"} | QUALITY_REASONS
+VALID_REFUND_REASONS = {"no_reason", "logistics"} | QUALITY_REASONS
 BLOCKING_AFTERSALE_TYPES = ("return", "refund", "exchange", "reship")
 BLOCKING_AFTERSALE_STATUSES = ("pending", "processing", "completed", "pending_approval")
 PROTECTION_COUNTED_STATUSES = ("processing", "completed", "pending_approval")
@@ -116,6 +116,9 @@ def calc_refund_quote(
         desc = "、".join(f"{a.type}({a.status})" for a in existing)
         return fail("aftersale_exists", f"该订单已存在处理中或已完成的售后单：{desc}，不能重复申请", [P.POL_RET_DUPLICATE])
 
+    if reason_type == "logistics":
+        return _logistics_refund_quote(session, order, quote, now)
+
     if order.signed_at is None:
         return fail("not_signed", "订单尚未签收，退货需在签收后申请；未签收可走物流异常或拒收流程")
 
@@ -130,7 +133,10 @@ def calc_refund_quote(
     start = next_day_start(order.signed_at)
 
     if is_no_reason:
-        excluded = [it for it in items if it.product.is_fresh or it.product.is_custom or it.product.is_sealed]
+        excluded = [
+            it for it in items
+            if it.product.is_fresh or it.product.is_custom or it.product.is_sealed or it.product.no_reason_excluded
+        ]
         if excluded:
             reasons = []
             for it in excluded:
@@ -141,6 +147,8 @@ def calc_refund_quote(
                     reasons.append(f"{p.title}（定制商品）")
                 if p.is_sealed:
                     reasons.append(f"{p.title}（已拆封密封/贴身用品类）")
+                if p.no_reason_excluded:
+                    reasons.append(f"{p.title}（黄金/投资金银类，非质量问题不支持无理由退货）")
             return fail(
                 "not_applicable_category",
                 "以下商品不支持七天无理由退货：" + "；".join(reasons) + "。如有质量问题，可改按质量问题流程申请（需提供凭证）。",
@@ -220,6 +228,54 @@ def calc_refund_quote(
     quote["eligible"] = True
     quote["reason_code"] = "ok"
     quote["message"] = f"符合规则，可退 ¥{quote['refund_amount_yuan']}；{bearer_text}{extra}。"
+    return quote
+
+
+# ---------------------------------------------------------------------------
+# Logistics-anomaly refund quote (full refund, no return needed)
+# ---------------------------------------------------------------------------
+
+
+def _logistics_refund_quote(session: Session, order: Order, quote: dict, now: datetime) -> dict:
+    """Full refund for orders with a detected logistics anomaly (unsigned allowed)."""
+    summary = get_logistics_summary(session, order.id, now=now)
+    anomalies = (summary or {}).get("anomalies", [])
+    if not anomalies:
+        quote["reason_code"] = "no_logistics_anomaly"
+        quote["message"] = (
+            "物流记录中未检测到可全额退款的异常（未发货超 48 小时、揽收超时、在途停滞、确认丢件、连续 3 次派送失败），"
+            "无法按物流原因退款"
+        )
+        quote["policy_refs"] = [P.POL_LOG_UNSHIPPED, P.POL_LOG_PICKUP, P.POL_LOG_STUCK, P.POL_LOG_LOST, P.POL_LOG_FAILED]
+        return quote
+
+    total_after = sum(it.after_promo_cents for it in order.items)
+    rows = []
+    for it in order.items:
+        share = div_round_half_up(order.paid_cents * it.after_promo_cents, total_after) if total_after else 0
+        share = max(0, min(share, order.paid_cents))
+        rows.append(
+            {
+                "item_id": it.id,
+                "product_id": it.product_id,
+                "title": it.product.title,
+                "qty": it.qty,
+                "refund_cents": share,
+                "refund_yuan": yuan(share),
+            }
+        )
+    amount = max(0, order.paid_cents)
+    quote["items"] = rows
+    quote["refund_amount_cents"] = amount
+    quote["refund_amount_yuan"] = yuan(amount)
+    quote["shipping_bearer"] = "seller"
+    quote["policy_refs"] = list(dict.fromkeys(a["policy_ref"] for a in anomalies))
+    quote["requires_approval"] = amount > APPROVAL_THRESHOLD_CENTS
+    extra = "；单笔金额超过 5000 元，需提交人工审批，不自动执行" if quote["requires_approval"] else ""
+    desc = "；".join(a["message"] for a in anomalies)
+    quote["eligible"] = True
+    quote["reason_code"] = "ok"
+    quote["message"] = f"物流异常：{desc}。可按订单实付全额退款 ¥{quote['refund_amount_yuan']}，无需退回商品{extra}。"
     return quote
 
 

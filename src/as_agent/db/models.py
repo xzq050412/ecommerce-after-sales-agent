@@ -34,6 +34,7 @@ class Product(Base):
     is_fresh: Mapped[bool] = mapped_column(Boolean, default=False)  # 生鲜易腐
     is_custom: Mapped[bool] = mapped_column(Boolean, default=False)  # 定制
     is_sealed: Mapped[bool] = mapped_column(Boolean, default=False)  # 已拆封密封/贴身/数字商品类，不支持无理由
+    no_reason_excluded: Mapped[bool] = mapped_column(Boolean, default=False)  # 黄金/投资金银等非质量问题不支持无理由
     return_shipping_covered: Mapped[bool] = mapped_column(Boolean, default=False)  # 退货运费保障标识（卖家赠送的运费险类服务）
     # 价保属性
     price_protection_days: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 商品"N天价保"标识

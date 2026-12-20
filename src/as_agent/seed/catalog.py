@@ -167,6 +167,7 @@ def build_products(rng: random.Random) -> list[dict]:
                     "is_fresh": is_fresh,
                     "is_custom": is_custom,
                     "is_sealed": is_sealed,
+                    "no_reason_excluded": excluded,
                     "return_shipping_covered": covered,
                     "price_protection_days": PRICE_PROTECTION_MARKERS.get(title),
                     "price_protection_excluded": excluded,

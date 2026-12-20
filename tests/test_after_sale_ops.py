@@ -176,3 +176,14 @@ def test_different_orders_can_be_processed(session):
     r2 = ops.create_refund(session, orders[1].id, orders[1].paid_cents, idempotency_key="T10-b")
     assert r1["ok"] and r2["ok"]
     assert r1["aftersale_id"] != r2["aftersale_id"]
+
+
+def test_reship_for_delivery_failed_requires_anomaly(session):
+    order = order_with_tag(session, "delivery_failed")
+    ok = ops.create_reship(session, order.id, "delivery_failed", idempotency_key="T11-df")
+    assert ok["ok"] is True and ok["status"] == "completed"
+    assert ok["reship_reason"] == "delivery_failed"
+
+    normal = order_with_tag(session, "normal")
+    bad = ops.create_reship(session, normal.id, "delivery_failed", idempotency_key="T11-df-2")
+    assert bad["ok"] is False and bad["error"]["code"] == "logistics_anomaly_not_found"

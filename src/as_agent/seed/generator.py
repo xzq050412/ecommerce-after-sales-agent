@@ -202,7 +202,9 @@ def generate_orders(session: Session, ctx: SeedContext) -> list[Order]:
     def pick(pool: list[Product]) -> Product:
         return rng.choice(pool)
 
-    normal_products = [p for p in products if not (p.is_fresh or p.is_custom or p.is_sealed)]
+    normal_products = [
+        p for p in products if not (p.is_fresh or p.is_custom or p.is_sealed or p.no_reason_excluded)
+    ]
     fresh_products = [p for p in products if p.is_fresh]
     custom_products = [p for p in products if p.is_custom]
     sealed_products = [p for p in products if p.is_sealed]

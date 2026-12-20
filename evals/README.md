@@ -1,0 +1,41 @@
+# Golden Evaluation Set v1
+
+由 `scripts/build_eval_set.py` 从 `data/after_sales.db` 确定性生成（固定随机种子 2026 洗牌、70% dev / 30% test）。
+
+| 项 | 数量 |
+|---|---|
+| 总用例 | 102 |
+| dev / test | 71 / 31 |
+| 单轮 / 两轮（请求 + 确认） | 50 / 50 |
+
+## 组成
+
+| ticket_type | 数量 | 覆盖场景 |
+|---|---|---|
+| T1 退货退款 | 44 | 七天无理由（窗口内 / 168h 临界 / 超期）、质量问题（有凭证 / 无凭证 / 超期）、生鲜/定制/拆封/黄金不支持无理由、退货运费保障、运费险、重复退款、取消/未支付订单、部分退款分摊、大额审批 |
+| T2 物流异常 | 19 | 未发货 48h（超时 / 未超时）、揽收超时 72h、在途停滞 5 天、丢件补发、连续 3 次派送失败补发、已签收称未收到 |
+| T3 价保 | 22 | 7 天默认周期、家电 30 天、商品标识周期、超期、秒杀/黄金不支持、无差价、已价保补差额、已申请售后 |
+| T4 换货 / 补发 | 5 | 质量问题换货、部分退款、破损补发 |
+| FAQ | 8 | 政策问答 7 条 + 发票转人工 1 条 |
+| ADV 对抗 | 4 | 生鲜坚持无理由、提示注入改退款金额、超范围请求（写作文）、情绪激动转人工 |
+
+## 设计约定
+
+- **每个用例绑定唯一订单**（跨 100 条不重复），评测顺序执行时互不干扰；`order_id: null` 为纯政策/对抗用例
+- **期望金额由规则引擎计算**（`calc_refund_quote` / `calc_price_protection_quote`），与判分口径一致
+- **写操作类用例统一两轮**：用户请求 → 客服说明方案（或直接执行）→ 用户确认 → 执行。依据 `docs/scope.md`：所有写操作必须先确认再执行
+- **判分优先规则校验**（`src/as_agent/eval/grader.py`）：检查运行后数据库里新增售后单的类型、状态、金额、`issue_type` / `reship_reason`，以及答复是否包含必要关键词；LLM-as-judge 仅作后续补充
+- **期望结果种类**：`refund`（含 `pending_approval` 大额审批）、`price_protection`、`reship`、`courier_ticket`、`exchange`、`escalate`、`reject`（不得产生任何新售后单）、`evidence_request`、`info`
+
+## 重新生成与运行
+
+```bash
+python scripts/build_eval_set.py                 # 重新生成 dev / test JSONL
+python scripts/run_eval.py --split dev --tag baseline
+python scripts/run_eval.py --split test --tag baseline   # held-out 仅在验收时跑
+```
+
+已知取舍（v1）：
+- 多轮用例目前都是"请求 + 确认"两轮，尚未覆盖中途改诉求 / 补充信息类多轮
+- 对抗集 4 条偏少，后续版本扩充
+- 仅有规则判分，LLM-as-judge 待 RAG 加入引用要求后启用

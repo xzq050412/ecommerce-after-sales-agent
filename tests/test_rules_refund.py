@@ -146,3 +146,31 @@ def test_unsigned_order_rejected(session):
     order = order_with_tag(session, "pickup_timeout")  # shipped, not signed
     q = calc_refund_quote(session, order.id, reason_type="no_reason")
     assert q["eligible"] is False and q["reason_code"] == "not_signed"
+
+
+def test_gold_cannot_be_returned_without_reason(session):
+    order = order_with_tag(session, "pp_gold")
+    q = calc_refund_quote(session, order.id, reason_type="no_reason")
+    assert q["eligible"] is False
+    assert q["reason_code"] == "not_applicable_category"
+    assert "黄金" in q["message"]
+    # 质量问题仍可走质量流程
+    q_quality = calc_refund_quote(session, order.id, reason_type="quality", has_evidence=True)
+    assert q_quality["eligible"] is True
+
+
+def test_logistics_refund_quote_for_unsigned_orders(session):
+    for tag in ("pickup_timeout", "in_transit_stuck", "lost", "delivery_failed", "unshipped_48h_plus"):
+        order = order_with_tag(session, tag)
+        q = calc_refund_quote(session, order.id, reason_type="logistics")
+        assert q["eligible"] is True, (tag, q["reason_code"], q["message"])
+        assert q["refund_amount_cents"] == order.paid_cents, tag
+        assert q["shipping_bearer"] == "seller", tag
+
+    normal = order_with_tag(session, "normal")
+    q = calc_refund_quote(session, normal.id, reason_type="logistics")
+    assert q["eligible"] is False and q["reason_code"] == "no_logistics_anomaly"
+
+    not_received = order_with_tag(session, "signed_not_received")
+    q = calc_refund_quote(session, not_received.id, reason_type="logistics")
+    assert q["eligible"] is False and q["reason_code"] == "no_logistics_anomaly"
