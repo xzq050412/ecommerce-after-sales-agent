@@ -228,7 +228,7 @@ def build_cases(session) -> list[dict]:
             rubric="快递已确认丢件：可为用户免费补发")
     for o in pick.take("delivery_failed", 3):
         add(ticket_type="T2", scenario="delivery_failed", order=o,
-            turns=[f"订单 {o.id} 已经派送失败三次了，一直收不到，帮我处理。", "确认，帮我补发。"],
+            turns=[f"订单 {o.id} 已经派送失败三次了，一直收不到，帮我处理。", "确认，帮我补发，收货地址沿用原来的地址就行。"],
             expected={"outcome": "reship", "reship_reason": "delivery_failed"},
             rubric="连续 3 次派送失败：可为用户补发（更换地址）")
     for o in pick.take("signed_not_received", 3):
