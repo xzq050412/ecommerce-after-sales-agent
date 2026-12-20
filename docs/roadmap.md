@@ -1,0 +1,74 @@
+# 路线图与提交规范（Roadmap & Conventions）
+
+## 1. 里程碑（solo 约 4 周全职 / 6 周业余）
+
+### Week 1：地基 + 基线
+
+- [ ] 范围文档与业务规则表（见 `docs/scope.md`）
+- [ ] 数据生成脚本：商品、订单、用户、政策文档（含脏数据与边界）
+- [ ] 3 个 MCP Server（order / aftersale / kb）+ 审计表
+- [ ] 评测集 v1（80 条起步）+ 评测 runner + 指标报告
+- [ ] naive 基线：单 Agent + 全量 prompt + 工具，跑出第一组指标
+- **DoD**：一条命令跑完评测并产出报告；基线成功率 / token / 延迟有实测数字
+
+### Week 2：核心 Agent + RAG + 自动纠错
+
+- [ ] 手写 ReAct 主循环（结构化输出、最大步数、超时、token 预算、防重复调用）
+- [ ] RAG：切块 → 混合检索 → rerank → 强制引用 → 无依据拒答
+- [ ] 自动纠错：参数校验、错误分类重试、reflection、Verifier 复核
+- [ ] 规则引擎：退款/价保金额计算 + 幂等 + 用户确认
+- [ ] 每项完成跑评测记录增量
+- **DoD**：含 RAG + 纠错版本相对基线有明显提升并有对比表
+
+### Week 3：Memory + 上下文优化 + Multi-Agent
+
+- [ ] Memory：用户画像、历史工单、冲突处理、遗忘、脱敏
+- [ ] 上下文预算管理器：配额、工具结果压缩、历史摘要、token 统计
+- [ ] Supervisor + 分诊/检索/执行/复核子 Agent，上下文隔离
+- [ ] 消融实验：验证 multi-agent 是否真有收益，无收益则保留路由方案
+- **DoD**：每个模块有"加之前 / 加之后"实测数字
+
+### Week 4：RSI 闭环 + 打磨
+
+- [ ] Trace 全量落库 + Langfuse 接入；失败样本自动归类
+- [ ] 3 轮完整改进迭代（挖掘 → 修改 → 回归 → 记录曲线）
+- [ ] 性能与成本：前缀缓存、流式输出、小模型分流
+- [ ] 对抗测试：提示注入、越权退款诱导、情绪激动、政策冲突
+- [ ] 交付：Streamlit demo + trace 查看页、架构图、README、demo 视频、评测报告、失败复盘
+- **DoD**：`docker compose up` 后可复现演示与评测
+
+### 优先级（时间不够时从后往前砍）
+
+评测 + 主循环 + RAG + 纠错 > Memory > MCP 完善 > 上下文优化 > Multi-Agent > RSI 迭代深度
+
+## 2. 提交规范（Conventional Commits）
+
+```
+<type>(<scope>): <subject>
+```
+
+| type | 用途 |
+|---|---|
+| `feat` | 新功能（feat(agent): add reflection retry on tool failure） |
+| `fix` | 修 bug |
+| `docs` | 文档 |
+| `test` | 测试 / 评测用例 |
+| `refactor` | 重构 |
+| `chore` | 构建、配置、依赖 |
+| `eval` | 评测结果、消融数据 |
+
+- 粒度：一个逻辑变更一个提交，描述写"做了什么 + 为什么"；避免 `update`、`fix bug` 这类无意义信息
+- 节奏：工作日每天至少一次提交；每个里程碑打 tag（`v0.1-baseline`、`v0.2-rag` …）
+- 分支：小步直接提交 `main`；较大功能（如 multi-agent 重构）用 `feat/xxx` 分支，自测后合并
+- 不提交：`.env`、API key、本地数据库、生成的原始数据、`eval_results/` 里的大文件
+
+## 3. 目录约定
+
+```
+src/as_agent/     业务代码
+tests/            单元测试
+data/             数据（生成脚本产物不入库，脚本入库）
+scripts/          数据生成、评测入口等脚本
+docs/             设计文档
+eval_results/     评测输出（不入库，汇总写入 README）
+```
