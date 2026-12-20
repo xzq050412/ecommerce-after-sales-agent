@@ -19,12 +19,13 @@ from as_agent.seed.generator import seed_all  # noqa: E402
 def seeded_db(tmp_path_factory):
     """Seed a throwaway SQLite database once and point the app's engine at it."""
     path = tmp_path_factory.mktemp("db") / "test.db"
-    db_base.configure_engine(f"sqlite:///{path.as_posix()}")
+    url = f"sqlite:///{path.as_posix()}"
+    db_base.configure_engine(url)
     db_base.drop_db()
     db_base.init_db()
     with db_base.session_scope() as session:
         stats = seed_all(session)
-    yield stats
+    yield {"url": url, "stats": stats}
 
 
 @pytest.fixture()
@@ -36,6 +37,21 @@ def session(seeded_db):
     finally:
         s.rollback()
         s.close()
+
+
+@pytest.fixture()
+def fresh_db(seeded_db, tmp_path):
+    """A private freshly-seeded DB for tests that really write; restores the shared DB after."""
+    url = f"sqlite:///{(tmp_path / 'fresh.db').as_posix()}"
+    db_base.configure_engine(url)
+    db_base.drop_db()
+    db_base.init_db()
+    with db_base.session_scope() as session:
+        seed_all(session)
+    try:
+        yield url
+    finally:
+        db_base.configure_engine(seeded_db["url"])
 
 
 def orders_with_tag(session, tag: str) -> list[Order]:
