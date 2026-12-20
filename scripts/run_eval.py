@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from as_agent.agent.baseline import BaselineAgent  # noqa: E402
+from as_agent.agent.react_agent import ReActAgent  # noqa: E402
 from as_agent.agent.tools import ToolRegistry  # noqa: E402
 from as_agent.config import get_settings  # noqa: E402
 from as_agent.db import base as db_base  # noqa: E402
@@ -34,13 +35,15 @@ def main() -> None:
     logging.getLogger("openai").setLevel(logging.WARNING)
     parser = argparse.ArgumentParser(description="Run baseline evaluation")
     parser.add_argument("--split", choices=["dev", "test", "all"], default="dev")
+    parser.add_argument("--eval-set", choices=["v1", "v2"], default="v1")
+    parser.add_argument("--agent", choices=["baseline", "rag"], default="baseline")
     parser.add_argument("--tag", default="baseline")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--out-root", default=str(ROOT / "eval_results"))
     args = parser.parse_args()
 
     splits = ["dev", "test"] if args.split == "all" else [args.split]
-    case_paths = [ROOT / "evals" / f"golden_v1_{s}.jsonl" for s in splits]
+    case_paths = [ROOT / "evals" / f"golden_{args.eval_set}_{s}.jsonl" for s in splits]
     missing = [str(p) for p in case_paths if not p.exists()]
     if missing:
         raise SystemExit(f"missing eval files: {missing} — run `python scripts/build_eval_set.py` first")
@@ -64,7 +67,7 @@ def main() -> None:
 
     registry = ToolRegistry.from_mcp_servers()
     llm = LLMClient()
-    agent = BaselineAgent(llm, registry)
+    agent = BaselineAgent(llm, registry) if args.agent == "baseline" else ReActAgent(llm, registry)
     trace_path = ROOT / "traces" / f"{run_name}.jsonl"
 
     outcome = run_eval(
@@ -82,7 +85,7 @@ def main() -> None:
         for k in (
             "run_id", "model", "prompt_version", "cases", "task_success_rate", "one_shot_resolution_rate",
             "key_action_amount_accuracy", "handoff_rate", "avg_tokens_per_case", "avg_llm_calls",
-            "p50_latency_ms", "p95_latency_ms", "tool_errors",
+            "p50_latency_ms", "p95_latency_ms", "tool_errors", "citation_accuracy",
         )
     }
     print("\n=== SUMMARY ===")

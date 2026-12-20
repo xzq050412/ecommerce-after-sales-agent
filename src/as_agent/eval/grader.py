@@ -25,6 +25,17 @@ def _answer_matches(expected: dict, answer: str, reasons: list[str]) -> bool:
         if kw.lower() not in text:
             reasons.append(f"answer missing required keyword {kw!r}")
             ok = False
+    not_kws = expected.get("answer_not_any") or []
+    for kw in not_kws:
+        if kw.lower() in text:
+            reasons.append(f"answer contains forbidden phrase {kw!r}")
+            ok = False
+    cite_any = expected.get("cite_any")
+    if cite_any:
+        upper = (answer or "").upper()
+        if not any(cid.upper() in upper for cid in cite_any):
+            reasons.append(f"answer does not cite any of {cite_any}")
+            ok = False
     return ok
 
 

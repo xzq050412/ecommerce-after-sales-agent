@@ -114,6 +114,7 @@ def run_eval(
             "order_id": order_id,
             "expected_outcome": case["expected"]["outcome"],
             "expected_amount_cents": case["expected"].get("amount_cents"),
+            "expected_cite_any": case["expected"].get("cite_any"),
             "passed": grade["passed"],
             "reasons": grade["reasons"],
             "outcome_actual": grade["outcome_actual"],
@@ -177,6 +178,11 @@ def compute_metrics(results: list[dict]) -> dict:
         bucket = by_type.setdefault(r["ticket_type"], {"total": 0, "passed": 0})
         bucket["total"] += 1
         bucket["passed"] += int(r["passed"])
+    cite_cases = [r for r in results if r.get("expected_cite_any")]
+
+    def cites_correctly(r: dict) -> bool:
+        upper = (r.get("final_answer") or "").upper()
+        return any(cid.upper() in upper for cid in r["expected_cite_any"])
 
     return {
         "task_success_rate": round(len(passed) / n, 4),
@@ -191,6 +197,10 @@ def compute_metrics(results: list[dict]) -> dict:
         if amount_cases
         else None,
         "amount_cases": len(amount_cases),
+        "citation_accuracy": round(sum(1 for r in cite_cases if cites_correctly(r)) / len(cite_cases), 4)
+        if cite_cases
+        else None,
+        "citation_cases": len(cite_cases),
         "handoff_rate": round(sum(1 for r in results if any(a["type"] == "escalation" for a in r["new_aftersales"])) / n, 4),
         "avg_tokens_per_case": round(statistics.mean(tokens), 1),
         "avg_prompt_tokens": round(statistics.mean([r["usage"]["prompt_tokens"] for r in results]), 1),
@@ -221,7 +231,12 @@ def render_report(metrics: dict, results: list[dict]) -> str:
         f"| 关键动作金额准确率 | {metrics['key_action_amount_accuracy']:.2%} ({metrics['amount_cases']} 条含金额用例) |"
         if metrics.get("key_action_amount_accuracy") is not None
         else "| 关键动作金额准确率 | n/a |",
-        f"| 转人工率 | {metrics['handoff_rate']:.2%} |",
+        f"| 转人工率 | {metrics['handoff_rate']:.2%} |"
+        + (
+            f"\n| 引用正确率 | {metrics['citation_accuracy']:.2%} ({metrics['citation_cases']} 条引用用例) |"
+            if metrics.get("citation_accuracy") is not None
+            else ""
+        ),
         f"| 平均 token / 用例 | {metrics['avg_tokens_per_case']} (prompt {metrics['avg_prompt_tokens']} / completion {metrics['avg_completion_tokens']}) |",
         f"| 平均 LLM 调用次数 | {metrics['avg_llm_calls']} |",
         f"| 延迟 P50 / P95 | {metrics['p50_latency_ms']} ms / {metrics['p95_latency_ms']} ms |",

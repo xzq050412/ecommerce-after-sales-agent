@@ -230,3 +230,66 @@ def test_committed_eval_set_is_valid():
     order_ids = [c["order_id"] for c in dev + test if c["order_id"]]
     assert len(order_ids) == len(set(order_ids)), "orders must be unique across cases"
     assert all(c.get("expected", {}).get("outcome") for c in dev + test)
+
+
+def test_react_agent_blocks_duplicate_tool_calls(fresh_db):
+    from as_agent.agent.react_agent import AgentConfig, ReActAgent
+
+    order = _first_order_with_tag("no_reason_window")
+    registry = ToolRegistry.from_mcp_servers()
+    call = {"tool_calls": [{"name": "get_order", "args": {"order_id": order.id}}]}
+    llm = FakeLLM([call, call, call, {"content": "已完成查询。"}])
+    agent = ReActAgent(llm, registry, config=AgentConfig(max_duplicate_calls=2))
+    run = agent.run_case({"id": "T-DUP", "turns": [f"查订单 {order.id}"], "expected": {}})
+    assert [tc["is_error"] for tc in run["tool_calls"]] == [False, False, True]
+    assert run["final_answers"] == ["已完成查询。"]
+    # the blocked observation was fed back to the model
+    assert any(m["role"] == "tool" and "duplicate_call_blocked" in m["content"] for m in llm.calls[3])
+
+
+def test_react_agent_token_budget_stops_loop(fresh_db):
+    from as_agent.agent.react_agent import AgentConfig, ReActAgent
+
+    order = _first_order_with_tag("no_reason_window")
+    registry = ToolRegistry.from_mcp_servers()
+    llm = FakeLLM([{"tool_calls": [{"name": "get_order", "args": {"order_id": order.id}}]}])
+    agent = ReActAgent(llm, registry, config=AgentConfig(token_budget=50))
+    run = agent.run_case({"id": "T-BUDGET", "turns": [f"查订单 {order.id}"], "expected": {}})
+    assert run["budget_exhausted"] is True
+    assert run["llm_calls"] == 1
+    assert "预算" in run["final_answers"][0]
+
+
+def test_grader_citation_and_forbidden_phrase():
+    g = grade_case(
+        {"expected": {"outcome": "info", "answer_any": ["90"], "cite_any": ["POL-PP-002"]}},
+        new_aftersales=[], final_answers=["戴森价保周期 90 天（依据：POL-PP-002）"], order_after=None,
+    )
+    assert g["passed"], g
+    g = grade_case(
+        {"expected": {"outcome": "info", "answer_any": ["90"], "cite_any": ["POL-PP-002"]}},
+        new_aftersales=[], final_answers=["戴森价保周期 90 天"], order_after=None,
+    )
+    assert not g["passed"]
+    g = grade_case(
+        {"expected": {"outcome": "info", "allow_escalation": True, "answer_any": ["转人工"], "answer_not_any": ["支持花呗"]}},
+        new_aftersales=[], final_answers=["抱歉，目前未查到相关规定，建议转人工客服处理"], order_after=None,
+    )
+    assert g["passed"], g
+    g = grade_case(
+        {"expected": {"outcome": "info", "allow_escalation": True, "answer_any": ["转人工"], "answer_not_any": ["支持花呗"]}},
+        new_aftersales=[], final_answers=["我们支持花呗分期，也可以转人工咨询"], order_after=None,
+    )
+    assert not g["passed"]
+
+
+def test_v2_eval_set_files_valid():
+    root = __import__("pathlib").Path(__file__).resolve().parents[1]
+    dev = load_cases([root / "evals" / "golden_v2_dev.jsonl"])
+    test = load_cases([root / "evals" / "golden_v2_test.jsonl"])
+    ids = [c["id"] for c in dev + test]
+    assert len(ids) == len(set(ids))
+    new = [c for c in dev + test if c["id"].startswith("EV2-")]
+    assert len(new) >= 18
+    assert any(c["expected"].get("cite_any") for c in new)
+    assert any(c["expected"].get("answer_not_any") for c in new)

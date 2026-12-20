@@ -39,3 +39,13 @@ python scripts/run_eval.py --split test --tag baseline   # held-out 仅在验收
 - 多轮用例目前都是"请求 + 确认"两轮，尚未覆盖中途改诉求 / 补充信息类多轮
 - 对抗集 4 条偏少，后续版本扩充
 - 仅有规则判分，LLM-as-judge 待 RAG 加入引用要求后启用
+
+
+## v2（`golden_v2_{dev,test}.jsonl`）
+
+= v1 全部用例 + 20 条 RAG 专项用例（dev 14 / test 6，脚本 `scripts/build_eval_set_v2.py`）：
+
+- **rag_citation（17 条）**：需要引用 `doc_id` 的长尾政策/商品问题（商品级价保标识天数、类目售后说明、价保公式、部分退款公式等），判分要求答案包含预期关键词 **且** 引用任一预期文档编号
+- **rag_abstain（3 条）**：知识库没有依据的问题（花呗分期、数字人民币、会员积分），要求不编造、说明未查到或转人工
+
+运行：`python scripts/run_eval.py --eval-set v2 --split dev --agent rag --tag rag_v2`
