@@ -1,12 +1,17 @@
 """Application settings loaded from environment variables / .env file."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=str(PROJECT_ROOT / ".env"), env_file_encoding="utf-8", extra="ignore"
+    )
 
     app_env: str = "dev"
 
@@ -23,6 +28,9 @@ class Settings(BaseSettings):
     # Storage (local dev/eval: SQLite; switch to PostgreSQL via env)
     database_url: str = "sqlite:///data/after_sales.db"
 
+    # Simulated clock (see domain/clock.py)
+    sim_now: str = "2026-12-20T12:00:00"
+
     # Observability (optional)
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
@@ -32,3 +40,4 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
