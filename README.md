@@ -2,7 +2,7 @@
 
 面向电商售后场景的智能体系统（**自建仿真环境**），覆盖 Agent Loop（ReAct + 自动纠错 → 轨迹驱动的自改进闭环）、Multi-Agent、RAG、MCP、Memory、上下文优化。
 
-> **状态**：🚧 开发中 — Week 1 地基阶段。评测数字将在实测后更新，未测不填。
+> **状态**：🚧 开发中 — Week 1：数据底座、规则引擎、3 个 MCP Server 已完成（66 个测试通过）；下一步是评测集 v1 与 naive 基线。评测数字将在实测后更新，未测不填。
 
 ## 场景
 
@@ -61,8 +61,8 @@
 ## 路线图
 
 - [x] 仓库初始化、设计文档（范围 / 架构 / 评测 / 路线图）
-- [ ] Week 1：数据生成、3 个 MCP Server、评测集 v1、naive 基线
-- [ ] Week 2：ReAct 主循环、RAG、自动纠错、规则引擎
+- [ ] Week 1：~~数据生成、规则引擎、3 个 MCP Server~~ ✅ · 评测集 v1、评测 runner、naive 基线待做
+- [ ] Week 2：ReAct 主循环、RAG（向量 + rerank）、自动纠错、运行时经验库
 - [ ] Week 3：Memory、上下文优化、Multi-Agent、消融实验
 - [ ] Week 4：RSI 闭环、对抗测试、demo 与交付
 
@@ -73,6 +73,9 @@
 ```
 ├── docs/                  设计文档（scope / architecture / eval_plan / roadmap）
 ├── src/as_agent/
+│   ├── db/                 SQLAlchemy 模型（商品/订单/物流/售后/审计/幂等/政策）
+│   ├── domain/             确定性规则引擎：退换货判定、金额计算、价保公式、物流异常、写操作
+│   ├── seed/               仿真数据生成（商品/用户/订单/政策文档）
 │   ├── agent/             ReAct 主循环、状态机、纠错、Verifier、子 Agent
 │   ├── llm/               LLM 客户端封装与 token 统计
 │   ├── mcp_servers/       order-mcp / aftersale-mcp / kb-mcp
@@ -82,14 +85,30 @@
 │   ├── eval/              评测 runner、judge、指标与消融报告
 │   ├── trace/             轨迹落库与 Langfuse 对接
 │   └── api/               FastAPI 服务
-├── tests/                 单元测试
-├── data/                  数据目录（生成产物不入库）
+├── tests/                 单元测试（pytest）
+├── data/                  数据目录（生成的 SQLite 不入库）
 └── scripts/               数据生成、评测入口脚本
 ```
 
 ## 快速开始
 
-> 环境搭建与运行命令将随 Week 1 代码落地后补充。当前仅包含文档与骨架。
+需要 Python 3.11+（本地开发与评测默认使用 SQLite，无需额外数据库）。
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+
+python scripts/seed_data.py        # 生成 data/after_sales.db（固定种子，可复现）
+pytest -q                          # 运行测试
+
+# 单独启动某个 MCP Server（stdio 传输）
+python -m as_agent.mcp_servers.order_server
+python -m as_agent.mcp_servers.aftersale_server
+python -m as_agent.mcp_servers.kb_server
+```
+
+**仿真实况**（`scripts/seed_data.py` 输出）：72 商品、50 用户、371 订单（覆盖 32 类边界场景标签）、87 篇政策文档 / 133 个 chunk。时间基准固定为 `SIM_NOW=2026-12-20T12:00:00`，保证评测可复现。
 
 ## 文档
 
