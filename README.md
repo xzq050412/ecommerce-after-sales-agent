@@ -2,7 +2,7 @@
 
 面向电商售后场景的智能体系统（**自建仿真环境**），覆盖 Agent Loop（ReAct + 自动纠错 → 轨迹驱动的自改进闭环）、Multi-Agent、RAG、MCP、Memory、上下文优化。
 
-> **状态**：🚧 开发中 — Week 1 完成：数据底座、规则引擎、3 个 MCP Server、评测集 v1（102 条）、trace、naive 基线实测（dev 69/71 = 97.2%，held-out test 31/31 = 100%，`deepseek-chat`，详见 [docs/baseline_v0.1.md](docs/baseline_v0.1.md)）。下一步 Week 2：RAG 升级 + 自动纠错/Verifier。
+> **状态**：🚧 开发中 — Week 1 完成（数据底座、规则引擎、3 个 MCP Server、评测集 v1、trace、基线）。Week 2 进行中：**RAG 升级已完成并实测**（v2 dev：成功率 92.9% → 96.5%，引用正确率 63.6% → 100%，详见 [docs/rag_v0.2.md](docs/rag_v0.2.md)）；下一步接入自动纠错 / Verifier / 运行时经验库。
 
 ## 场景
 
@@ -16,7 +16,7 @@
 |---|---|
 | Agent Loop（ReAct） | 手写主循环：Thought → Action → Observation，结构化输出、最大步数/超时/token 预算 |
 | 自动纠错 | 参数 Pydantic 校验 → 错误分类重试 → 带错误反思 → Verifier 独立复核 → 熔断转人工 |
-| RSI 闭环 | 在线：纠错经验沉淀到经验库，相似错误检索注入；离线：轨迹落库 → 失败自动归类 → 改 prompt/工具/检索 → 回归评测 → 版本对比 |
+| RSI 闭环 | 在线：纠错经验沉淀到经验库，相似错误检索注入；离线：轨迹落库 → 失败 自动归类 → 改 prompt/工具/检索 → 回归评测 → 版本对比 |
 | Multi-Agent | Supervisor + 政策检索 / 订单执行 / 质检复核子 Agent，上下文隔离 |
 | 上下文优化 | token 预算配额、工具结果压缩、历史摘要、结构化状态、前缀缓存 |
 | RAG | 政策文档混合检索（BM25 + 向量）+ rerank + 强制引用 + 无依据拒答 |
@@ -44,19 +44,22 @@
 
 ## 评测结果
 
-> 单元格格式：**dev / test**（dev 71 条用于迭代，test 31 条为 held-out 验收）；模型 `deepseek-chat`；`—` 表示尚未测量。
+> 模型 `deepseek-chat`；v1：dev 71 / test 31（held-out）；v2 在 v1 基础上新增 20 条 RAG 专项（dev 85 / test 37，v2 test 尚未用于验收）；`—` 表示尚未测量。
 
-| 配置 | 任务成功率 | 一次解决率 | 平均 token/工单 | 转人工率 |
-|---|---|---|---|---|
-| Baseline（单 Agent + 全量 prompt + 全部工具） | 97.2% / 100% | 100% / 100% | 14,411 / 13,842 | 2.8% / 3.2% |
-| + RAG | — | — | — | — |
-| + 自动纠错 / Verifier | — | — | — | — |
-| + 运行时经验库（RSI 在线） | — | — | — | — |
-| + Memory | — | — | — | — |
-| + 上下文优化 | — | — | — | — |
-| + Multi-Agent | — | — | — | — |
+| 配置 | 评测集 | 任务成功率 | 一次解决率 | 引用正确率 | 平均 token/工单 | 转人工率 |
+|---|---|---|---|---|---|---|
+| Baseline（单 Agent + 全量 prompt + 全部工具） | v1 dev / test | 97.2% / 100% | 100% / 100% | — | 14,411 / 13,842 | 2.8% / 3.2% |
+| Baseline（同上） | v2 dev | 92.9% | 93.8% | 63.6% | 13,116 | 3.5% |
+| + RAG（混合检索 + rerank + 强制引用 + 拒答） | v2 dev | 96.5% | 95.1% | 100% | 15,418 | 8.2% |
+| + 自动纠错 / Verifier | v2 dev | — | — | — | — | — |
+| + 运行时经验库（RSI 在线） | v2 dev | — | — | — | — | — |
+| + Memory | v2 dev | — | — | — | — | — |
+| + 上下文优化 | v2 dev | — | — | — | — | — |
+| + Multi-Agent | v2 dev | — | — | — | — | — |
 
-**基线观察**：v1 评测集聚焦核心交易正确性，强模型 + 全量规则 prompt + 确定性规则工具已接近饱和（金额准确率 100%，dev 仅 2 条失败，均为“该转人工但未调用 `escalate_ticket`”）。因此后续 RAG / 纠错 / 记忆 / 上下文优化的收益需在 v2 扩展维度（引用正确率、故障注入自恢复、长会话 token、跨会话、多意图）上衡量，见 [docs/baseline_v0.1.md](docs/baseline_v0.1.md)。
+**观察**：
+- v1 上基线接近饱和（见 [docs/baseline_v0.1.md](docs/baseline_v0.1.md)），因此从 +RAG 起统一在 v2 dev 上对比。
+- +RAG 把引用正确率拉到 100%、成功率 +3.5pp，同时修复了“发票转人工”和 3 条拒答题；代价是 token +17.5%、延迟变长、以及质量问题超期场景的过度转人工（转人工率 3.5% → 8.2%，见 [docs/rag_v0.2.md](docs/rag_v0.2.md)）。
 
 指标定义与评测方法见 [docs/eval_plan.md](docs/eval_plan.md)。
 
@@ -64,7 +67,7 @@
 
 - [x] 仓库初始化、设计文档（范围 / 架构 / 评测 / 路线图）
 - [x] Week 1：数据生成、规则引擎、3 个 MCP Server、评测集 v1（102 条）、trace、naive 基线（`v0.1-baseline`）
-- [ ] Week 2：ReAct 主循环加固、RAG（向量 + rerank + 引用/拒答）、自动纠错 + Verifier、运行时经验库、评测集 v2
+- [ ] Week 2：~~ReAct 主循环加固、RAG（向量 + rerank + 引用/拒答）、评测集 v2~~ ✅ · 自动纠错 + Verifier、运行时经验库进行中
 - [ ] Week 3：Memory、上下文优化、Multi-Agent、消融实验
 - [ ] Week 4：RSI 闭环、对抗测试、demo 与交付
 
