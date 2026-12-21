@@ -2,7 +2,7 @@
 
 面向电商售后场景的智能体系统（**自建仿真环境**），覆盖 Agent Loop（ReAct + 自动纠错 → 轨迹驱动的自改进闭环）、Multi-Agent、RAG、MCP、Memory、上下文优化。
 
-> **状态**：🚧 开发中 — Week 1–3 完成。Week 3（见 [docs/week3_v0.4.md](docs/week3_v0.4.md)）：Memory 让跨会话记忆题 0/2 → 2/2；上下文优化使长会话 token 降约 25%、整体降 6.5%；Supervisor 路由 + 工具子集隔离的 Multi-Agent 再降 15% token 且保持 100%。下一步 Week 4：RSI 离线闭环、前端 demo、收尾验收。
+> **状态**：✅ 已完成（Week 1–4）— 最终配置：RAG 混合检索 + 强制引用/拒答、自动纠错 + Verifier、长期记忆、上下文优化、Multi-Agent 分诊路由、RSI 离线闭环；**v3 dev 91/91 = 100%，held-out v3 test 39/40 = 97.5%**（平均 13.6k token/单）。演示：`streamlit run app/streamlit_app.py`。失败归因与迭代见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)，简历写法见 [docs/resume_bullets.md](docs/resume_bullets.md)。
 
 ## 场景
 
@@ -44,7 +44,7 @@
 
 ## 评测结果
 
-> 模型 `deepseek-chat`；v1：dev 71 / test 31（held-out）；v2 新增 20 条 RAG 专项（dev 85 / test 37）；v3 在 v2 基础上新增跨会话记忆对 2 组 + 10 轮长会话 2 条（dev 91 / test 40，v3 test 尚未验收）；`—` 表示尚未测量。
+> 模型 `deepseek-chat`；v1：dev 71 / test 31；v2 新增 20 条 RAG 专项（dev 85 / test 37）；v3 新增跨会话记忆对 2 组 + 10 轮长会话 2 条（dev 91 / test 40，held-out 已验收）；另有 10 条回归探针 `evals/regression_v1.jsonl`；`—` 表示尚未测量。
 
 | 配置 | 评测集 | 任务成功率 | 一次解决率 | 引用正确率 | 平均 token/工单 | 转人工率 |
 |---|---|---|---|---|---|---|
@@ -58,6 +58,8 @@
 | + Memory | v3 dev（91） | 98.9% | 97.7% | 100% | 16,596 | 6.6% |
 | + 上下文优化（工具结果压缩 + 历史裁剪） | v3 dev（91） | 100% | 98.9% | 100% | 15,519 | 5.5% |
 | + Multi-Agent（Supervisor 路由 + 专家子 Agent + 工具子集隔离） | v3 dev（91） | 100% | 100% | 100% | **13,176** | **4.4%** |
+| **最终配置（+RSI 迭代修复，multi-v2 / rag-v3）** | v3 dev（91） | **100%** | **100%** | 100% | 13,634 | 4.4% |
+| **最终配置（held-out 验收）** | **v3 test（40）** | **97.5%**（39/40） | 97.4% | 100% | 13,374 | 2.5% |
 
 **故障注入对照（v2 dev，fault_rate=0.1，36 次注入故障）**
 
@@ -75,6 +77,7 @@
 - ¹ 运行时经验库：重试开启时瞬态故障不进入模型视野（0 命中）；关闭重试单独验证时命中 13 次、沉淀 24 条，但成功率 97.6% vs 无经验库 98.8% 无可观测提升。如实记录，不把它算作收益
 - held-out v2 test 唯一失败 EV2-016（“已签收没收到怎么办”）：模型未检索政策、未引用 `doc_id`——暴露“没检索就回答”的失败模式，留待下一轮（不拿 test 调参）
 - **Week 3（v3 dev）**：Memory 使跨会话记忆题 0/2 → 2/2；上下文优化压缩 9.6 万字符，平均 token −6.5%、长会话 −25%；Multi-Agent（路由 + 工具子集）再降 15% token、一次解决率 100%、转人工率最低 4.4%，代价是多一次分诊调用（LLM 调用 4.07 → 5.12）与更高的 P95 延迟。详见 [docs/week3_v0.4.md](docs/week3_v0.4.md)
+- **Week 4（RSI）**：失败自动归因（11 类）+ 10 条回归探针；修复“无订单号政策咨询未检索”（R-001 单 Agent 1 步 0 工具 FAIL → 检索+引用 PASS）；迭代自身引入的过宽 Verifier 规则导致长会话超出步数预算的回归被回归测试发现并回滚（同时步数 16→26、token 预算 80k→120k）。最终 dev 100% / held-out 97.5%，held-out 唯一失败 EV-100（派送失败补发，模型已获用户确认仍重复追问地址），按纪律不拿 test 调参。详见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)
 
 指标定义与评测方法见 [docs/eval_plan.md](docs/eval_plan.md)。
 
@@ -84,7 +87,7 @@
 - [x] Week 1：数据生成、规则引擎、3 个 MCP Server、评测集 v1（102 条）、trace、naive 基线（`v0.1-baseline`）
 - [x] Week 2：ReAct 主循环加固、RAG（向量 + rerank + 引用/拒答）、自动纠错 + Verifier、运行时经验库、评测集 v2（`v0.2-rag-correction`）
 - [x] Week 3：Memory、上下文优化、Multi-Agent、评测集 v3、消融实验（`v0.3-memory-context-multiagent`）
-- [ ] Week 4：RSI 闭环、对抗测试、demo 与交付
+- [x] Week 4：RSI 闭环（失败归因 + 回归探针 + 3 轮迭代）、Streamlit demo + trace 面板、最终 held-out 验收（`v1.0.0`）
 
 详见 [docs/roadmap.md](docs/roadmap.md)。
 

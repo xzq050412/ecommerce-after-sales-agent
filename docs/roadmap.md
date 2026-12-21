@@ -34,12 +34,12 @@
 
 ### Week 4：RSI 闭环 + 打磨
 
-- [ ] Langfuse 可视化接入（trace 自 Week 1 起已结构化落盘）；失败样本自动归类
-- [ ] 3 轮完整改进迭代（挖掘 → 修改 → 回归 → 记录曲线）
-- [ ] 性能与成本：前缀缓存、流式输出、小模型分流
-- [ ] 对抗测试：提示注入、越权退款诱导、情绪激动、政策冲突
-- [ ] 交付：Streamlit demo + trace 查看页、架构图、README、demo 视频、评测报告、失败复盘
-- **DoD**：`docker compose up` 后可复现演示与评测
+- [x] 失败样本自动归类（`scripts/mine_failures.py`，11 类分类）；Langfuse 未接入——本机无 Docker，改用 JSONL trace + Streamlit trace 面板替代
+- [x] 3 轮改进迭代（rag-v2 边界/情绪转人工 → rag-v3 检索引用 + citation_missing → 回滚过宽规则 + 放宽预算），见 `docs/rsi_v0.5.md`
+- [ ] 性能与成本：前缀缓存、流式输出、小模型分流（未单独实现；token 优化来自上下文压缩与工具子集隔离，14.5k → 13.6k/单）
+- [x] 对抗测试：提示注入、越权多赔诱导、情绪激动、生鲜坚持无理由、超范围请求、拒答（v1–v3 + 回归探针）
+- [x] 交付：Streamlit demo + trace 面板（`app/streamlit_app.py`）、README、各阶段评测报告与失败复盘（demo 视频未录，可 `streamlit run` 现场演示）
+- **DoD**：本机无 Docker，未提供 docker compose；复现路径 = `seed_data.py` → `build_embeddings.py` → `pytest` → `streamlit run` / `run_eval.py`，全部写入 README 快速开始 ✅（最终 tag `v1.0.0`）
 
 ### 优先级（时间不够时从后往前砍）
 

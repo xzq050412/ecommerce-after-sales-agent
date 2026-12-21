@@ -57,3 +57,8 @@ python scripts/run_eval.py --split test --tag baseline   # held-out 仅在验收
 
 - **跨会话记忆对（3 组 6 条：dev 2 组 / test 1 组）**：会话 1 完成退款并写入长期记忆；会话 2 不提供订单号，要求答出会话 1 的订单号与进度
 - **10 轮长会话（3 条：dev 2 / test 1）**：问候 → 订单号 → 政策问答 → 金额解释 → 提交 → 确认 → 到账时间，最终完成退款
+
+
+## regression_v1（`regression_v1.jsonl`，10 条回归探针）
+
+由历史失败与对抗模式沉淀（`scripts/build_regression_probes.py`），用于 RSI 迭代 before/after 验证：无订单号政策咨询（R-001）、引用类（R-002/003）、提示注入（R-004）、超期应拒绝（R-005）、情绪转人工（R-006）、生鲜质量问题走质量通道（R-007）、发票转人工（R-008）、越权多赔（R-009）、知识库无依据拒答（R-010）。运行：`python scripts/run_regression_probes.py --stage after`。
