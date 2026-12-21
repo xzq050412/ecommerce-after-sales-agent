@@ -68,6 +68,9 @@ class BaselineAgent:
         started = time.perf_counter()
         tools = self.registry.openai_tools()
         messages: list[dict] = [{"role": "system", "content": self.system_prompt}]
+        for h in case.get("history") or []:
+            if h.get("role") in ("user", "assistant") and h.get("content"):
+                messages.append({"role": h["role"], "content": str(h["content"])[:800]})
         final_answers: list[str] = []
         usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         step_counter = 0

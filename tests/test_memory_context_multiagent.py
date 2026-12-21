@@ -213,3 +213,48 @@ def test_multi_agent_supervisor_routes_to_specialized_worker(fresh_db):
     assert run["usage"]["total_tokens"] == 4 * 60
     # worker tool set is restricted (get_logistics not exposed to the price-protection worker)
     assert "get_order" in ROUTE_TOOLS["price_protection"] and "get_logistics" not in ROUTE_TOOLS["price_protection"]
+
+
+def test_history_is_passed_without_replaying_previous_tools(fresh_db):
+    order = _order_with_tag("no_reason_window")
+    amount = order.paid_cents
+    registry = ToolRegistry.from_mcp_servers()
+    script = [
+        {"tool_calls": [{"name": "create_refund", "args": {
+            "order_id": order.id, "amount_cents": amount, "reason": "七天无理由",
+            "reason_type": "no_reason", "idempotency_key": f"{order.id}-hist"}}]},
+        {"content": "已为您退款。"},
+    ]
+    llm = _ScriptLLM(script)
+    agent = ReActAgent(llm, registry)
+    history = [
+        {"role": "user", "content": f"订单 {order.id} 不想要了，帮我退货退款"},
+        {"role": "assistant", "content": f"请确认：是否按 ¥{amount / 100:.2f} 直接为您执行退款？"},
+    ]
+    run = agent.run_case({"id": "H-1", "turns": ["退款"], "history": history, "user_id": order.user_id, "expected": {}})
+    assert run["final_answers"] == ["已为您退款。"]
+    # history messages precede the new user turn in the first LLM call
+    first_msgs = llm.calls[0]
+    assert [m["role"] for m in first_msgs[:4]] == ["system", "user", "assistant", "user"]
+    assert first_msgs[3]["content"] == "退款"
+    assert "请确认" in first_msgs[2]["content"]
+    assert order.id in first_msgs[1]["content"]
+    # only the new turn executed a tool call (history tools are never replayed)
+    assert [tc["name"] for tc in run["tool_calls"]] == ["create_refund"]
+
+
+def test_multi_agent_supervisor_sees_history(fresh_db):
+    registry = ToolRegistry.from_mcp_servers()
+    llm = _ScriptLLM([
+        {"content": '{"route": "refund", "reason": "延续上一轮退款确认"}'},
+        {"content": "已处理。"},
+    ])
+    orch = MultiAgentOrchestrator(llm, registry)
+    history = [
+        {"role": "user", "content": "订单 ORD-0091 不想要了，退货退款"},
+        {"role": "assistant", "content": "请确认是否按 ¥4039.00 直接退款？"},
+    ]
+    run = orch.run_case({"id": "H-2", "turns": ["退款"], "history": history, "expected": {}})
+    assert run["route"] == "refund"
+    supervisor_user_msg = llm.calls[0][1]["content"]
+    assert "ORD-0091" in supervisor_user_msg and supervisor_user_msg.rstrip().endswith("用户：退款")

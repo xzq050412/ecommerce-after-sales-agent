@@ -138,6 +138,11 @@ class ReActAgent:
         memory_context = memory_store.build_memory_context(user_id) if (cfg.use_memory and user_id) else ""
         system_content = self.system_prompt + ("\n\n" + memory_context if memory_context else "")
         messages: list[dict] = [{"role": "system", "content": system_content}]
+        # conversation history from earlier turns/sessions in the same chat (text only;
+        # previous tool calls are NOT replayed so no side effects are repeated)
+        for h in case.get("history") or []:
+            if h.get("role") in ("user", "assistant") and h.get("content"):
+                messages.append({"role": h["role"], "content": str(h["content"])[:800]})
         final_answers: list[str] = []
         usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         step_counter = 0

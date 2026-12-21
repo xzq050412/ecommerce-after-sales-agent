@@ -74,7 +74,13 @@ class MultiAgentOrchestrator:
         self.config = config or AgentConfig(use_verifier=True, use_fault_retry=True)
 
     def classify(self, case: dict):
-        transcript = "\n".join(f"用户：{t}" for t in case["turns"])
+        parts = [
+            f"{'用户' if h.get('role') == 'user' else '客服'}：{h.get('content', '')}"
+            for h in (case.get("history") or [])
+            if h.get("role") in ("user", "assistant") and h.get("content")
+        ]
+        parts += [f"用户：{t}" for t in case["turns"]]
+        transcript = "\n".join(parts)
         response = self.llm.chat(
             [
                 {"role": "system", "content": SUPERVISOR_PROMPT},
