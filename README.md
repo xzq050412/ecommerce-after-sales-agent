@@ -91,7 +91,8 @@
 ## 项目结构
 
 ```
-├── docs/                  设计文档（scope / architecture / eval_plan / roadmap）
+├── app/streamlit_app.py   演示界面（对话 + trace 面板 + 新增售后单）
+├── docs/                  设计文档与各阶段实测记录
 ├── src/as_agent/
 │   ├── db/                 SQLAlchemy 模型（商品/订单/物流/售后/审计/幂等/政策）
 │   ├── domain/             确定性规则引擎：退换货判定、金额计算、价保公式、物流异常、写操作
@@ -120,7 +121,16 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 
 python scripts/seed_data.py        # 生成 data/after_sales.db（固定种子，可复现）
+python scripts/build_embeddings.py # 向量索引（SiliconFlow bge-m3，需在 .env 配置 EMBEDDING_API_KEY）
 pytest -q                          # 运行测试
+
+# 启动演示界面（Streamlit：对话 + 执行轨迹 trace 面板 + 新增售后单）
+pip install -e ".[ui]"
+streamlit run app/streamlit_app.py # 使用独立的 data/demo.db，可在侧栏一键重置
+
+# 跑评测（示例：完整配置 v3 dev）
+python scripts/run_eval.py --split dev --eval-set v3 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag final_v3
+python scripts/mine_failures.py    # 失败归因（RSI）
 
 # 单独启动某个 MCP Server（stdio 传输）
 python -m as_agent.mcp_servers.order_server
@@ -132,10 +142,12 @@ python -m as_agent.mcp_servers.kb_server
 
 ## 文档
 
-- [项目范围与业务规则](docs/scope.md)
+- [项目范围与业务规则](docs/scope.md)（v0.3，含口径声明）
 - [系统架构设计](docs/architecture.md)
 - [评测方案](docs/eval_plan.md)
 - [路线图与提交规范](docs/roadmap.md)
+- 实测记录：[baseline_v0.1](docs/baseline_v0.1.md) · [rag_v0.2](docs/rag_v0.2.md) · [correction_v0.3](docs/correction_v0.3.md) · [week3_v0.4](docs/week3_v0.4.md) · [rsi_v0.5](docs/rsi_v0.5.md)
+- [评测集说明](evals/README.md)（v1 / v2 / v3 / regression_v1）
 
 ## 说明
 
