@@ -1,5 +1,8 @@
 # +RAG 实测记录（v0.2）
 
+
+> 注：本页记录的是 rag-v1 提示词的首次 RAG 实测；随后修订的 rag-v2 提示词结果（v2 dev 85/85）见 `docs/correction_v0.3.md`。
+
 - 日期：2026-12-21
 - 模型：`deepseek-chat`（Agent）+ SiliconFlow `BAAI/bge-m3`（向量，1024 维）+ `BAAI/bge-reranker-v2-m3`（重排）
 - RAG Agent：`prompt_version=rag-v1`，系统提示不再包含全量政策摘要，政策问题必须调用 `kb-mcp.search_policy`（BM25 + 向量 RRF 融合 → rerank，阈值 0.05 以下返回空），回答必须注明 `doc_id`，空结果不得编造
