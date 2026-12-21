@@ -66,6 +66,8 @@ def _parse_route(text: str) -> str:
 
 
 class MultiAgentOrchestrator:
+    prompt_version = PROMPT_VERSION
+
     def __init__(self, llm, registry, *, config: AgentConfig | None = None):
         self.llm = llm
         self.registry = registry
