@@ -211,9 +211,10 @@ def test_verifier_policy_retrieval_and_citation_rules():
         "物流显示已签收但实际没收到货的情况，不能直接退款或补发，需要先核实签收凭证并联系快递，"
         "一般会登记核实或转人工专员跟进处理，请您先确认是否家人代收。"
     )
-    # no tools at all -> policy answer without retrieval
+    # no tools at all: the broad "without retrieval" rule was removed (too many false
+    # positives on confirmation/plan turns); prompt rag-v3 handles this at generation time
     issues = check_final_answer(long_policy_answer, tool_results=[])
-    assert "policy_answer_without_retrieval" in _codes(issues)
+    assert not issues
 
     # retrieved policies with hits but no citation -> citation_missing
     issues = check_final_answer(

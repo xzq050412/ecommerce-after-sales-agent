@@ -36,6 +36,8 @@ def classify(result: dict) -> str:
     reason_text = " ; ".join(result.get("reasons") or [])
     if result.get("error"):
         return "运行错误"
+    if str(result.get("scenario", "")).startswith("memory_session"):
+        return "跨会话记忆未召回"
     for label, keys in TAXONOMY_RULES:
         if any(k in reason_text for k in keys):
             return label

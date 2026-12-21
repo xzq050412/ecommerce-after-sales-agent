@@ -26,10 +26,6 @@ WRITE_TOOLS = {
     "create_refund", "create_return", "create_reship", "create_exchange",
     "create_price_protection", "create_courier_ticket",
 }
-POLICY_HINTS = [
-    "签收", "运费", "无理由", "价保", "时限", "流程", "政策", "规则", "依据",
-    "核实", "补发", "换货", "转人工", "退款",
-]
 
 
 @dataclass
@@ -73,20 +69,7 @@ def check_final_answer(answer: str, tool_results: list[dict]) -> list[VerifierIs
                 ),
             )
         )
-    # --- RSI iteration: policy answers must come from retrieval and cite doc_id ---
-    has_any_ok_tool = bool(ok_tools)
-    if not has_any_ok_tool and len(text.strip()) >= 60 and any(k in text for k in POLICY_HINTS):
-        issues.append(
-            VerifierIssue(
-                code="policy_answer_without_retrieval",
-                message="未调用任何工具就回答了政策/流程类问题",
-                feedback=(
-                    "你在没有调用任何工具的情况下回答了售后政策或流程问题。"
-                    "请先调用 search_policy 检索相关政策，依据检索结果回答，并在回复中注明引用编号（如：依据 POL-RET-001）。"
-                    "如果检索无结果，说明暂未查到并转人工或请用户补充信息。"
-                ),
-            )
-        )
+    # --- RSI iteration: a retrieved policy answer must cite its doc_id ---
     search_with_hits = [
         r for r in tool_results
         if r.get("name") == "search_policy" and r.get("ok") and int(r.get("count", 1) or 0) > 0

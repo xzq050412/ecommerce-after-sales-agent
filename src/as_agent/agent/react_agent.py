@@ -42,8 +42,8 @@ RECORDABLE_ERROR_CODES = {
 @dataclass
 class AgentConfig:
     max_steps_per_turn: int = 10
-    max_total_steps: int = 16
-    token_budget: int = 80_000
+    max_total_steps: int = 26
+    token_budget: int = 120_000
     max_duplicate_calls: int = 2
     max_tokens_per_call: int = 900
     # self-correction layers
