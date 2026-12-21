@@ -170,3 +170,18 @@ class ChunkEmbedding(Base):
     model: Mapped[str] = mapped_column(String(64))
     dim: Mapped[int] = mapped_column(Integer)
     vector: Mapped[bytes] = mapped_column(LargeBinary)  # float32 little-endian
+
+
+class Experience(Base):
+    """Runtime experience store (RSI online): failure pattern -> successful fix."""
+
+    __tablename__ = "experiences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(64), index=True)
+    tool: Mapped[str] = mapped_column(String(64), default="")
+    context: Mapped[str] = mapped_column(String(512), default="")
+    fix: Mapped[str] = mapped_column(String(512), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    effective: Mapped[int] = mapped_column(Integer, default=0)
