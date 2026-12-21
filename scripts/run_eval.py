@@ -22,8 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from as_agent.agent.baseline import BaselineAgent  # noqa: E402
-from as_agent.agent.react_agent import ReActAgent  # noqa: E402
-from as_agent.agent.tools import ToolRegistry  # noqa: E402
+from as_agent.agent.react_agent import AgentConfig, ReActAgent  # noqa: E402
+from as_agent.agent.tools import FaultInjectingRegistry, ToolRegistry  # noqa: E402
 from as_agent.config import get_settings  # noqa: E402
 from as_agent.db import base as db_base  # noqa: E402
 from as_agent.eval.runner import load_cases, run_eval  # noqa: E402
@@ -40,6 +40,10 @@ def main() -> None:
     parser.add_argument("--tag", default="baseline")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--out-root", default=str(ROOT / "eval_results"))
+    parser.add_argument("--fault-rate", type=float, default=0.0, help="inject transient tool faults with this probability")
+    parser.add_argument("--verifier", action="store_true", help="enable deterministic verifier on final answers")
+    parser.add_argument("--fault-retry", action="store_true", help="retry retryable tool errors before showing to the model")
+    parser.add_argument("--experience", action="store_true", help="enable runtime experience store (record + inject)")
     args = parser.parse_args()
 
     splits = ["dev", "test"] if args.split == "all" else [args.split]
@@ -65,9 +69,22 @@ def main() -> None:
     db_base.configure_engine(f"sqlite:///{eval_db.as_posix()}")
     db_base.init_db()
 
-    registry = ToolRegistry.from_mcp_servers()
+    registry: ToolRegistry | FaultInjectingRegistry = ToolRegistry.from_mcp_servers()
+    if args.fault_rate > 0:
+        registry = FaultInjectingRegistry(registry, fault_rate=args.fault_rate, seed=42)
     llm = LLMClient()
-    agent = BaselineAgent(llm, registry) if args.agent == "baseline" else ReActAgent(llm, registry)
+    if args.agent == "baseline":
+        agent = BaselineAgent(llm, registry)
+    else:
+        agent = ReActAgent(
+            llm,
+            registry,
+            config=AgentConfig(
+                use_verifier=args.verifier,
+                use_fault_retry=args.fault_retry,
+                use_experience=args.experience,
+            ),
+        )
     trace_path = ROOT / "traces" / f"{run_name}.jsonl"
 
     outcome = run_eval(
@@ -86,6 +103,7 @@ def main() -> None:
             "run_id", "model", "prompt_version", "cases", "task_success_rate", "one_shot_resolution_rate",
             "key_action_amount_accuracy", "handoff_rate", "avg_tokens_per_case", "avg_llm_calls",
             "p50_latency_ms", "p95_latency_ms", "tool_errors", "citation_accuracy",
+            "fault_recovery_rate", "recovered_tool_calls", "verifier_triggers",
         )
     }
     print("\n=== SUMMARY ===")

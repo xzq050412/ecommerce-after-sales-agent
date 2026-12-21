@@ -126,6 +126,11 @@ def run_eval(
             "steps": run["steps"],
             "tool_calls": run["tool_calls"],
             "tool_errors": run["tool_errors"],
+            "recovered_tool_calls": run.get("recovered_tool_calls", 0),
+            "verifier_triggered": run.get("verifier_triggered", 0),
+            "verifier_codes": run.get("verifier_codes", []),
+            "experience_hits": run.get("experience_hits", 0),
+            "experiences_recorded": run.get("experiences_recorded", 0),
             "final_answer": "\n---\n".join(run["final_answers"]),
             "error": error,
         }
@@ -179,6 +184,9 @@ def compute_metrics(results: list[dict]) -> dict:
         bucket["total"] += 1
         bucket["passed"] += int(r["passed"])
     cite_cases = [r for r in results if r.get("expected_cite_any")]
+    recovered = sum(r.get("recovered_tool_calls", 0) for r in results)
+    persistent_errors = sum(r["tool_errors"] for r in results)
+    fault_denominator = recovered + persistent_errors
 
     def cites_correctly(r: dict) -> bool:
         upper = (r.get("final_answer") or "").upper()
@@ -201,6 +209,11 @@ def compute_metrics(results: list[dict]) -> dict:
         if cite_cases
         else None,
         "citation_cases": len(cite_cases),
+        "recovered_tool_calls": recovered,
+        "fault_recovery_rate": round(recovered / fault_denominator, 4) if fault_denominator else None,
+        "verifier_triggers": sum(r.get("verifier_triggered", 0) for r in results),
+        "experience_hits": sum(r.get("experience_hits", 0) for r in results),
+        "experiences_recorded": sum(r.get("experiences_recorded", 0) for r in results),
         "handoff_rate": round(sum(1 for r in results if any(a["type"] == "escalation" for a in r["new_aftersales"])) / n, 4),
         "avg_tokens_per_case": round(statistics.mean(tokens), 1),
         "avg_prompt_tokens": round(statistics.mean([r["usage"]["prompt_tokens"] for r in results]), 1),

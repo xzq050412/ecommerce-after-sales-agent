@@ -52,3 +52,155 @@ def test_experience_store_record_find_and_reinforce(fresh_db):
     # other tool not returned when filtered
     assert exp_store.find_experiences("upstream_timeout", "get_order") == []
     assert check_final_answer("", []) == []
+
+
+def _make_once_failing_registry():
+    from as_agent.agent.tools import ToolRegistry
+
+    base = ToolRegistry.from_mcp_servers()
+
+    class OnceFailingRegistry:
+        def __init__(self):
+            self.calls = 0
+
+        def names(self):
+            return base.names()
+
+        def openai_tools(self):
+            return base.openai_tools()
+
+        def call(self, name, arguments):
+            self.calls += 1
+            if self.calls == 1:
+                return __import__("json").dumps(
+                    {"ok": False, "error": {"code": "upstream_timeout", "message": "timeout", "retryable": True}}
+                ), True, 1
+            return base.call(name, arguments)
+
+    return OnceFailingRegistry()
+
+
+def test_fault_retry_recovers_without_showing_error_to_model(fresh_db):
+    from sqlalchemy import select
+
+    from as_agent.agent.react_agent import AgentConfig, ReActAgent
+    from as_agent.db import base as db_base
+    from as_agent.db.models import Order
+    from as_agent.llm.client import LLMResponse, ToolCall, Usage
+
+    with db_base.session_scope() as s:
+        order = next(o for o in s.scalars(select(Order)).all() if "no_reason_window" in (o.tags or []))
+
+    class OneOrderLLM:
+        def __init__(self):
+            self.calls = []
+
+        def chat(self, messages, tools=None, **kw):
+            self.calls.append(messages)
+            if len(self.calls) == 1:
+                return LLMResponse(
+                    content="", tool_calls=[ToolCall(id="c1", name="get_order", arguments=__import__("json").dumps({"order_id": order.id}))],
+                    usage=Usage(10, 5, 15), model="fake", latency_ms=1,
+                )
+            return LLMResponse(content="查询完成。", usage=Usage(10, 5, 15), model="fake", latency_ms=1)
+
+    registry = _make_once_failing_registry()
+    agent = ReActAgent(OneOrderLLM(), registry, config=AgentConfig(use_fault_retry=True, max_tool_retries=2))
+    run = agent.run_case({"id": "T-RETRY", "turns": ["查订单"], "expected": {}})
+    assert run["recovered_tool_calls"] == 1
+    assert run["tool_errors"] == 0
+    assert run["tool_calls"][0]["recovered"] is True
+    assert run["tool_calls"][0]["retries"] == 1
+    assert run["final_answers"] == ["查询完成。"]
+
+    # without retry the injected fault surfaces as a tool error observation
+    registry2 = _make_once_failing_registry()
+    agent2 = ReActAgent(OneOrderLLM(), registry2, config=AgentConfig(use_fault_retry=False))
+    run2 = agent2.run_case({"id": "T-NORETRY", "turns": ["查订单"], "expected": {}})
+    assert run2["tool_errors"] == 1
+    assert run2["recovered_tool_calls"] == 0
+
+
+def test_verifier_triggers_correction_loop(fresh_db):
+    from sqlalchemy import select
+
+    from as_agent.agent.react_agent import AgentConfig, ReActAgent
+    from as_agent.agent.tools import ToolRegistry
+    from as_agent.db import base as db_base
+    from as_agent.db.models import Aftersale, Order
+    from as_agent.llm.client import LLMResponse, ToolCall, Usage
+
+    with db_base.session_scope() as s:
+        order = next(o for o in s.scalars(select(Order)).all() if "normal" in (o.tags or []))
+
+    script = [
+        LLMResponse(content="已为您转接人工专员，请稍候。", usage=Usage(10, 5, 15), model="fake", latency_ms=1),
+        LLMResponse(
+            content="",
+            tool_calls=[ToolCall(id="c1", name="escalate_ticket", arguments=__import__("json").dumps(
+                {"summary": "用户情绪激动并要求找领导，已安抚并转人工处理", "order_id": order.id}, ensure_ascii=False))],
+            usage=Usage(10, 5, 15), model="fake", latency_ms=1,
+        ),
+        LLMResponse(content="已为您转接人工专员，工单已登记。", usage=Usage(10, 5, 15), model="fake", latency_ms=1),
+    ]
+
+    class ScriptLLM:
+        def __init__(self):
+            self.calls = []
+            self.script = list(script)
+
+        def chat(self, messages, tools=None, **kw):
+            self.calls.append(messages)
+            return self.script.pop(0)
+
+    llm = ScriptLLM()
+    agent = ReActAgent(llm, ToolRegistry.from_mcp_servers(), config=AgentConfig(use_verifier=True))
+    run = agent.run_case({"id": "T-VERIFY", "turns": ["我要找你们领导！"], "expected": {}})
+    assert run["verifier_triggered"] == 1
+    assert run["verifier_codes"] == ["escalation_not_executed"]
+    assert run["final_answers"] == ["已为您转接人工专员，工单已登记。"]
+    # the verifier feedback was fed back to the model before the retry
+    assert any(m["role"] == "user" and "系统校验未通过" in m["content"] for m in llm.calls[1])
+    with db_base.session_scope() as s:
+        rows = s.scalars(select(Aftersale).where(Aftersale.order_id == order.id, Aftersale.type == "escalation")).all()
+        assert len(rows) == 1
+
+
+def test_experience_injection_and_recording(fresh_db):
+    from sqlalchemy import select
+
+    from as_agent.agent.react_agent import AgentConfig, ReActAgent
+    from as_agent.db import base as db_base
+    from as_agent.db.models import Order
+    from as_agent.llm.client import LLMResponse, ToolCall, Usage
+
+    with db_base.session_scope() as s:
+        order = next(o for o in s.scalars(select(Order)).all() if "normal" in (o.tags or []))
+
+    class CallLLM:
+        def __init__(self, n_tool_calls=2):
+            self.calls = []
+            self.n = n_tool_calls
+
+        def chat(self, messages, tools=None, **kw):
+            self.calls.append(messages)
+            if len(self.calls) <= self.n:
+                return LLMResponse(
+                    content="", tool_calls=[ToolCall(id=f"c{len(self.calls)}", name="get_order", arguments=__import__("json").dumps({"order_id": order.id}))],
+                    usage=Usage(10, 5, 15), model="fake", latency_ms=1,
+                )
+            return LLMResponse(content="查询完成。", usage=Usage(10, 5, 15), model="fake", latency_ms=1)
+
+    cfg = AgentConfig(use_fault_retry=False, use_experience=True)
+    # run 1: first call fails (injected), second succeeds -> experience recorded
+    agent1 = ReActAgent(CallLLM(2), _make_once_failing_registry(), config=cfg)
+    run1 = agent1.run_case({"id": "T-EXP1", "turns": ["查订单"], "expected": {}})
+    assert run1["experiences_recorded"] == 1
+    assert run1["experience_hits"] == 0
+    # run 2: same failure -> experience hint injected into the observation
+    llm2 = CallLLM(2)
+    agent2 = ReActAgent(llm2, _make_once_failing_registry(), config=cfg)
+    run2 = agent2.run_case({"id": "T-EXP2", "turns": ["查订单"], "expected": {}})
+    assert run2["experience_hits"] == 1
+    obs = [m["content"] for m in llm2.calls[1] if m["role"] == "tool"]
+    assert any("[经验库提示]" in c for c in obs)

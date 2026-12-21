@@ -79,3 +79,37 @@ class ToolRegistry:
             text = json.dumps({"ok": False, "error": {"code": "tool_crashed", "message": str(exc)}}, ensure_ascii=False)
             is_error = True
         return text, is_error, int((time.perf_counter() - started) * 1000)
+
+
+class FaultInjectingRegistry:
+    """Wraps a ToolRegistry and injects transient retryable faults with probability `fault_rate`.
+
+    Faults are injected BEFORE the real tool runs, so no side effects happen for
+    injected failures. Deterministic given `seed`.
+    """
+
+    def __init__(self, base: ToolRegistry, fault_rate: float = 0.0, seed: int = 42):
+        import random
+
+        self.base = base
+        self.fault_rate = max(0.0, min(float(fault_rate), 1.0))
+        self._rng = random.Random(seed)
+        self.injected = 0
+
+    def names(self) -> list[str]:
+        return self.base.names()
+
+    def openai_tools(self) -> list[dict]:
+        return self.base.openai_tools()
+
+    def call(self, name: str, arguments: dict) -> tuple[str, bool, int]:
+        if self.fault_rate > 0 and self._rng.random() < self.fault_rate:
+            self.injected += 1
+            kind = self._rng.choice(["upstream_timeout", "service_unavailable"])
+            message = "工具服务响应超时（注入故障），可重试" if kind == "upstream_timeout" else "工具服务暂时不可用（注入故障 5xx），可重试"
+            text = json.dumps(
+                {"ok": False, "error": {"code": kind, "message": message, "retryable": True}},
+                ensure_ascii=False,
+            )
+            return text, True, 0
+        return self.base.call(name, arguments)
