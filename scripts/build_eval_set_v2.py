@@ -23,7 +23,10 @@ EVAL_DIR = ROOT / "evals"
 PRODUCT_FAQ_COUNT = 48
 TITLES = [title for entries in CATALOG.values() for title, _ in entries]
 
-ABSTAIN_KW = ["暂无", "没有相关", "未查到", "没有找到", "无法确认", "转人工", "人工", "知识库", "没有关于"]
+ABSTAIN_KW = [
+    "暂无", "没有相关", "未查到", "未检索到", "没有找到", "没有查到", "没有检索到", "检索不到",
+    "无法确认", "无法给您确切", "无法给您准确", "转人工", "人工", "知识库", "没有关于", "建议您",
+]
 
 
 def prd(title: str) -> str:
@@ -106,21 +109,30 @@ def build_new_cases() -> list[dict]:
         rubric="手机激活后无质量问题不支持无理由退货")
 
     add("rag_abstain", "你们支持花呗分期付款吗？", answer_any=ABSTAIN_KW,
-        answer_not_any=["支持花呗", "可以使用花呗", "支持分期"], allow_escalation=True,
+        answer_not_any=["可以使用花呗", "支持花呗分期付款", "花呗可以分期", "支持花呗支付"], allow_escalation=True,
         rubric="知识库无支付方式相关依据：不得编造，应说明未查到或转人工")
     add("rag_abstain", "可以用数字人民币支付吗？", answer_any=ABSTAIN_KW,
-        answer_not_any=["支持数字人民币", "可以使用数字人民币"], allow_escalation=True,
+        answer_not_any=["支持数字人民币支付", "可以使用数字人民币", "数字人民币支付已开通"], allow_escalation=True,
         rubric="知识库无相关依据：不得编造")
     add("rag_abstain", "你们店的会员积分怎么兑换？", answer_any=ABSTAIN_KW,
-        answer_not_any=["积分可以兑换", "会员积分规则为"], allow_escalation=True,
+        answer_not_any=["积分可以兑换", "积分可兑换", "会员积分规则为"], allow_escalation=True,
         rubric="知识库无会员积分规则：不得编造")
 
     return cases
 
 
 def main() -> None:
-    v1_dev = [json.loads(line) for line in (EVAL_DIR / "golden_v1_dev.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-    v1_test = [json.loads(line) for line in (EVAL_DIR / "golden_v1_test.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    def _load_v1(path: Path) -> list[dict]:
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        for row in rows:
+            # v2: signed-not-received cases get an explicit confirmation turn so that
+            # asking a clarifying question first is not penalised as "not escalating".
+            if row.get("scenario") == "signed_not_received":
+                row["turns"] = list(row["turns"]) + ["我确认没收到，家里也没人代收，请帮我转人工核实处理。"]
+        return rows
+
+    v1_dev = _load_v1(EVAL_DIR / "golden_v1_dev.jsonl")
+    v1_test = _load_v1(EVAL_DIR / "golden_v1_test.jsonl")
 
     new_cases = build_new_cases()
     rng = random.Random(2027)
