@@ -26,11 +26,11 @@
 
 ### Week 3：Memory + 上下文优化 + Multi-Agent
 
-- [ ] Memory：用户画像、历史工单、冲突处理、遗忘、脱敏
-- [ ] 上下文预算管理器：配额、工具结果压缩、历史摘要、token 统计
-- [ ] Supervisor + 分诊/检索/执行/复核子 Agent，上下文隔离
-- [ ] 消融实验：验证 multi-agent 是否真有收益，无收益则保留路由方案
-- **DoD**：每个模块有"加之前 / 加之后"实测数字
+- [x] Memory：用户画像、历史工单、冲突处理、遗忘、脱敏（跨会话记忆题 0/2 → 2/2；自动沉淀情景记忆 45 条）
+- [x] 上下文预算管理器：工具结果压缩、历史裁剪、token 统计（压缩 96,282 字符；整体 token −6.5%，长会话 −25%）
+- [x] Supervisor + 专家子 Agent（角色提示 + 工具子集隔离，复用 Verifier/重试/记忆/上下文优化）
+- [x] 消融实验：Multi-Agent 组 100% / token −15% / 转人工率最低 4.4%，代价是多一次分诊调用 → 保留“Supervisor 路由 + 工具子集”方案
+- **DoD**：每个模块有"加之前 / 加之后"实测数字 ✅（见 README 评测结果与 docs/week3_v0.4.md）；tag `v0.3-memory-context-multiagent`
 
 ### Week 4：RSI 闭环 + 打磨
 

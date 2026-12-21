@@ -49,3 +49,11 @@ python scripts/run_eval.py --split test --tag baseline   # held-out 仅在验收
 - **rag_abstain（3 条）**：知识库没有依据的问题（花呗分期、数字人民币、会员积分），要求不编造、说明未查到或转人工
 
 运行：`python scripts/run_eval.py --eval-set v2 --split dev --agent rag --tag rag_v2`
+
+
+## v3（`golden_v3_{dev,test}.jsonl`）
+
+= v2 全部用例 + 9 条新用例（dev 6 / test 3，脚本 `scripts/build_eval_set_v3.py`）：
+
+- **跨会话记忆对（3 组 6 条：dev 2 组 / test 1 组）**：会话 1 完成退款并写入长期记忆；会话 2 不提供订单号，要求答出会话 1 的订单号与进度
+- **10 轮长会话（3 条：dev 2 / test 1）**：问候 → 订单号 → 政策问答 → 金额解释 → 提交 → 确认 → 到账时间，最终完成退款
