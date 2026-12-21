@@ -26,6 +26,10 @@ WRITE_TOOLS = {
     "create_refund", "create_return", "create_reship", "create_exchange",
     "create_price_protection", "create_courier_ticket",
 }
+POLICY_HINTS = [
+    "签收", "运费", "无理由", "价保", "时限", "流程", "政策", "规则", "依据",
+    "核实", "补发", "换货", "转人工", "退款",
+]
 
 
 @dataclass
@@ -66,6 +70,40 @@ def check_final_answer(answer: str, tool_results: list[dict]) -> list[VerifierIs
                 feedback=(
                     "你的回复声称已办理退款/补发/价保/换货等操作，但本轮没有成功的写工具调用记录。"
                     "请调用对应的写工具（带 idempotency_key）完成操作，或者修改回复不要声称已经执行。"
+                ),
+            )
+        )
+    # --- RSI iteration: policy answers must come from retrieval and cite doc_id ---
+    has_any_ok_tool = bool(ok_tools)
+    if not has_any_ok_tool and len(text.strip()) >= 60 and any(k in text for k in POLICY_HINTS):
+        issues.append(
+            VerifierIssue(
+                code="policy_answer_without_retrieval",
+                message="未调用任何工具就回答了政策/流程类问题",
+                feedback=(
+                    "你在没有调用任何工具的情况下回答了售后政策或流程问题。"
+                    "请先调用 search_policy 检索相关政策，依据检索结果回答，并在回复中注明引用编号（如：依据 POL-RET-001）。"
+                    "如果检索无结果，说明暂未查到并转人工或请用户补充信息。"
+                ),
+            )
+        )
+    search_with_hits = [
+        r for r in tool_results
+        if r.get("name") == "search_policy" and r.get("ok") and int(r.get("count", 1) or 0) > 0
+    ]
+    if (
+        search_with_hits
+        and not (ok_tools & WRITE_TOOLS)
+        and "POL-" not in text.upper()
+        and len(text.strip()) >= 60
+    ):
+        issues.append(
+            VerifierIssue(
+                code="citation_missing",
+                message="本轮已检索到政策但回复未注明引用编号",
+                feedback=(
+                    "本轮已通过 search_policy 检索到相关政策，但你的回复没有写明引用编号。"
+                    "请保留原有回答内容，并补充引用依据（如：依据 POL-RET-001）。"
                 ),
             )
         )

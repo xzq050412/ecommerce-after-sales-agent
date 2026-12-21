@@ -204,3 +204,37 @@ def test_experience_injection_and_recording(fresh_db):
     assert run2["experience_hits"] == 1
     obs = [m["content"] for m in llm2.calls[1] if m["role"] == "tool"]
     assert any("[经验库提示]" in c for c in obs)
+
+
+def test_verifier_policy_retrieval_and_citation_rules():
+    long_policy_answer = (
+        "物流显示已签收但实际没收到货的情况，不能直接退款或补发，需要先核实签收凭证并联系快递，"
+        "一般会登记核实或转人工专员跟进处理，请您先确认是否家人代收。"
+    )
+    # no tools at all -> policy answer without retrieval
+    issues = check_final_answer(long_policy_answer, tool_results=[])
+    assert "policy_answer_without_retrieval" in _codes(issues)
+
+    # retrieved policies with hits but no citation -> citation_missing
+    issues = check_final_answer(
+        long_policy_answer,
+        tool_results=[{"name": "search_policy", "ok": True, "count": 3}],
+    )
+    assert "citation_missing" in _codes(issues)
+
+    # citation present -> clean
+    issues = check_final_answer(
+        long_policy_answer + "（依据：POL-LOG-006）",
+        tool_results=[{"name": "search_policy", "ok": True, "count": 3}],
+    )
+    assert not issues
+
+    # empty retrieval (abstain flow): no citation required
+    issues = check_final_answer(
+        "抱歉，知识库里没有查到相关规定，无法给您准确答复，建议您联系人工客服确认。",
+        tool_results=[{"name": "search_policy", "ok": True, "count": 0}],
+    )
+    assert not issues
+
+    # short greetings are ignored
+    assert not check_final_answer("您好，请问有什么可以帮您？", tool_results=[])

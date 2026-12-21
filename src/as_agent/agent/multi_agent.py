@@ -15,7 +15,7 @@ import time
 from as_agent.agent.react_agent import RAG_SYSTEM_PROMPT, AgentConfig, ReActAgent
 from as_agent.agent.tools import FilteredRegistry
 
-PROMPT_VERSION = "multi-v1"
+PROMPT_VERSION = "multi-v2"
 
 SUPERVISOR_PROMPT = """你是售后工单分诊 Supervisor。根据用户与客服的完整对话，判断工单应交给哪类专家处理。
 只输出 JSON：{"route": "...", "reason": "..."}
