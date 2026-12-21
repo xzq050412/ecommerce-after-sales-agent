@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
@@ -185,3 +185,19 @@ class Experience(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
     uses: Mapped[int] = mapped_column(Integer, default=0)
     effective: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class MemoryItem(Base):
+    """Long-term memory: semantic facts/preferences and episodic ticket summaries."""
+
+    __tablename__ = "memory_items"
+    __table_args__ = (UniqueConstraint("user_id", "kind", "key", name="uq_memory_user_kind_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(16), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # semantic | episodic
+    key: Mapped[str] = mapped_column(String(96))
+    content: Mapped[str] = mapped_column(String(512))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

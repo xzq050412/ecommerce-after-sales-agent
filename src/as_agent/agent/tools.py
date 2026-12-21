@@ -113,3 +113,26 @@ class FaultInjectingRegistry:
             )
             return text, True, 0
         return self.base.call(name, arguments)
+
+
+class FilteredRegistry:
+    """Exposes only a subset of tools (used by multi-agent worker specialization)."""
+
+    def __init__(self, base, allowed: set[str] | None):
+        self.base = base
+        self.allowed = allowed
+
+    def names(self) -> list[str]:
+        return [n for n in self.base.names() if self.allowed is None or n in self.allowed]
+
+    def openai_tools(self) -> list[dict]:
+        return [t for t in self.base.openai_tools() if self.allowed is None or t["function"]["name"] in self.allowed]
+
+    def call(self, name: str, arguments: dict) -> tuple[str, bool, int]:
+        if self.allowed is not None and name not in self.allowed:
+            text = json.dumps(
+                {"ok": False, "error": {"code": "tool_not_available_for_route", "message": f"当前专家角色不提供工具 {name}"}},
+                ensure_ascii=False,
+            )
+            return text, True, 0
+        return self.base.call(name, arguments)

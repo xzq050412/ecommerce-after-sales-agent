@@ -21,7 +21,10 @@ from dataclasses import dataclass, field
 
 from as_agent.agent.tools import ToolRegistry
 from as_agent.agent.verifier import check_final_answer
+from as_agent.context.manager import compress_tool_result, trim_history
+from as_agent.domain.clock import sim_now
 from as_agent.memory import experience as exp_store
+from as_agent.memory import store as memory_store
 from as_agent.trace.tracer import TraceRecorder
 
 PROMPT_VERSION = "rag-v2"
@@ -49,6 +52,11 @@ class AgentConfig:
     use_fault_retry: bool = False
     max_tool_retries: int = 2
     use_experience: bool = False
+    # week 3
+    use_memory: bool = False
+    use_context_opt: bool = False
+    history_keep_recent: int = 8
+    old_msg_chars: int = 100
     extra: dict = field(default_factory=dict)
 
 
@@ -126,7 +134,10 @@ class ReActAgent:
         started = time.perf_counter()
         cfg = self.config
         tools = self.registry.openai_tools()
-        messages: list[dict] = [{"role": "system", "content": self.system_prompt}]
+        user_id = case.get("user_id")
+        memory_context = memory_store.build_memory_context(user_id) if (cfg.use_memory and user_id) else ""
+        system_content = self.system_prompt + ("\n\n" + memory_context if memory_context else "")
+        messages: list[dict] = [{"role": "system", "content": system_content}]
         final_answers: list[str] = []
         usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         step_counter = 0
@@ -140,6 +151,8 @@ class ReActAgent:
         experiences_recorded = 0
         call_counts: dict[str, int] = {}
         budget_exhausted = False
+        context_chars_saved = 0
+        memory_written = 0
 
         for turn_idx, user_text in enumerate(case["turns"]):
             messages.append({"role": "user", "content": user_text})
@@ -153,6 +166,8 @@ class ReActAgent:
                     budget_exhausted = True
                     final = "[达到步数或 token 预算上限，未完成全部处理]"
                     break
+                if cfg.use_context_opt:
+                    context_chars_saved += trim_history(messages, keep_recent=cfg.history_keep_recent, old_chars=cfg.old_msg_chars)
                 response = self.llm.chat(messages, tools=tools, max_tokens=cfg.max_tokens_per_call)
                 llm_calls += 1
                 step_counter += 1
@@ -196,6 +211,10 @@ class ReActAgent:
                                 text, ok, latency, attempts, recovered, code, parsed = self._invoke(tc.name, args)
                                 is_err = not ok
 
+                        if cfg.use_context_opt and ok:
+                            text, saved_chars = compress_tool_result(tc.name, text)
+                            context_chars_saved += saved_chars
+
                         if is_err:
                             tool_errors += 1
                         if recovered:
@@ -216,6 +235,14 @@ class ReActAgent:
                             pending_errors = []
 
                         turn_tool_results.append({"name": tc.name, "ok": ok})
+                        result_summary = None
+                        if ok and isinstance(parsed, dict):
+                            result_summary = {
+                                k: parsed.get(k)
+                                for k in ("aftersale_id", "status", "order_id", "amount_yuan", "amount_cents", "reship_reason", "issue_type", "policy_ref")
+                                if parsed.get(k) is not None
+                            }
+                            result_summary["tool"] = tc.name
                         tool_calls_log.append(
                             {
                                 "name": tc.name,
@@ -224,6 +251,7 @@ class ReActAgent:
                                 "error_code": code,
                                 "retries": attempts,
                                 "recovered": recovered,
+                                "result_summary": result_summary,
                             }
                         )
                         if tracer:
@@ -261,6 +289,25 @@ class ReActAgent:
             if budget_exhausted:
                 break
 
+        if cfg.use_memory and user_id:
+            now = sim_now()
+            labels = {
+                "create_refund": "退款", "create_return": "退货申请", "create_reship": "补发",
+                "create_exchange": "换货", "create_price_protection": "价保退款",
+                "create_courier_ticket": "转快递核实", "escalate_ticket": "转人工",
+            }
+            for entry in tool_calls_log:
+                if entry["name"] in labels and not entry["is_error"] and entry.get("result_summary"):
+                    rs = entry["result_summary"]
+                    parts = [f"{now:%Y-%m-%d}：订单 {rs.get('order_id') or '无关联订单'} 办理{labels[entry['name']]}"]
+                    if rs.get("status"):
+                        parts.append(f"状态 {rs['status']}")
+                    if rs.get("amount_yuan"):
+                        parts.append(f"金额 ¥{rs['amount_yuan']}")
+                    key = f"ticket-{rs.get('aftersale_id') or entry['name']}"
+                    memory_store.record_episode(user_id, key, "，".join(parts), now=now)
+                    memory_written += 1
+
         summary = {
             "final_answers": final_answers,
             "usage": usage_total,
@@ -276,6 +323,9 @@ class ReActAgent:
             "verifier_codes": verifier_codes,
             "experience_hits": experience_hits,
             "experiences_recorded": experiences_recorded,
+            "memory_used": bool(memory_context),
+            "memory_written": memory_written,
+            "context_chars_saved": context_chars_saved,
         }
         if tracer:
             tracer.finish(final_answers=final_answers, usage=usage_total)

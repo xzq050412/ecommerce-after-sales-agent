@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from as_agent.agent.baseline import BaselineAgent  # noqa: E402
+from as_agent.agent.multi_agent import MultiAgentOrchestrator  # noqa: E402
 from as_agent.agent.react_agent import AgentConfig, ReActAgent  # noqa: E402
 from as_agent.agent.tools import FaultInjectingRegistry, ToolRegistry  # noqa: E402
 from as_agent.config import get_settings  # noqa: E402
@@ -44,6 +45,9 @@ def main() -> None:
     parser.add_argument("--verifier", action="store_true", help="enable deterministic verifier on final answers")
     parser.add_argument("--fault-retry", action="store_true", help="retry retryable tool errors before showing to the model")
     parser.add_argument("--experience", action="store_true", help="enable runtime experience store (record + inject)")
+    parser.add_argument("--memory", action="store_true", help="enable long-term memory (episodic + semantic)")
+    parser.add_argument("--context-opt", action="store_true", help="enable tool-result compression and history trimming")
+    parser.add_argument("--multi-agent", action="store_true", help="use supervisor + specialized worker agents")
     args = parser.parse_args()
 
     splits = ["dev", "test"] if args.split == "all" else [args.split]
@@ -73,18 +77,19 @@ def main() -> None:
     if args.fault_rate > 0:
         registry = FaultInjectingRegistry(registry, fault_rate=args.fault_rate, seed=42)
     llm = LLMClient()
+    cfg = AgentConfig(
+        use_verifier=args.verifier,
+        use_fault_retry=args.fault_retry,
+        use_experience=args.experience,
+        use_memory=args.memory,
+        use_context_opt=args.context_opt,
+    )
     if args.agent == "baseline":
         agent = BaselineAgent(llm, registry)
+    elif args.multi_agent:
+        agent = MultiAgentOrchestrator(llm, registry, config=cfg)
     else:
-        agent = ReActAgent(
-            llm,
-            registry,
-            config=AgentConfig(
-                use_verifier=args.verifier,
-                use_fault_retry=args.fault_retry,
-                use_experience=args.experience,
-            ),
-        )
+        agent = ReActAgent(llm, registry, config=cfg)
     trace_path = ROOT / "traces" / f"{run_name}.jsonl"
 
     outcome = run_eval(
@@ -104,6 +109,7 @@ def main() -> None:
             "key_action_amount_accuracy", "handoff_rate", "avg_tokens_per_case", "avg_llm_calls",
             "p50_latency_ms", "p95_latency_ms", "tool_errors", "citation_accuracy",
             "fault_recovery_rate", "recovered_tool_calls", "verifier_triggers",
+            "context_chars_saved", "memory_writes",
         )
     }
     print("\n=== SUMMARY ===")
