@@ -7,6 +7,7 @@ seed file stays pristine. "重置演示数据库" restores it.
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import uuid
@@ -72,6 +73,11 @@ with st.sidebar:
     )
     stack_key = "full" if stack.startswith("完整版") else "baseline"
     user_id = st.text_input("当前用户 ID（长期记忆按用户隔离）", value="U-0023")
+    api_url = st.text_input(
+        "HTTP API 地址（留空 = 本地直连；填 http://127.0.0.1:8000 则前后端分离）",
+        value=os.environ.get("AS_AGENT_API_URL", ""),
+        help="后端启动：.venv\\Scripts\\python.exe -m uvicorn as_agent.api.app:app --port 8000；HTTP 模式固定使用服务端完整配置",
+    )
     if st.button("清空对话（保留记忆）", width="stretch"):
         st.session_state["messages"] = []
         st.session_state["history"] = []
@@ -166,6 +172,40 @@ def run_turn(text: str, uid: str, stack_name: str, history: list[dict] | None = 
     }
 
 
+def run_turn_http(text: str, uid: str, history: list[dict] | None, base_url: str) -> dict:
+    """Call the FastAPI backend instead of running the agent in-process."""
+    import httpx
+
+    payload = {"message": text, "user_id": uid, "history": list((history or [])[-12:])}
+    resp = httpx.post(f"{base_url.rstrip('/')}/api/chat", json=payload, timeout=180)
+    resp.raise_for_status()
+    data = resp.json()
+    new_after = [
+        {
+            "售后单号": a.get("id"), "类型": a.get("type"), "状态": a.get("status"),
+            "金额(分)": a.get("amount_cents"), "订单": a.get("order_id") or "-", "说明": a.get("reason") or "-",
+        }
+        for a in data.get("new_aftersales", [])
+    ]
+    run = {
+        "route": data.get("route"),
+        "prompt_version": data.get("prompt_version"),
+        "usage": data.get("usage") or {"total_tokens": 0},
+        "latency_ms": data.get("latency_ms", 0),
+        "llm_calls": data.get("llm_calls", 0),
+        "tool_calls": data.get("tool_calls") or [],
+        "verifier_triggered": data.get("verifier_triggered", 0),
+        "verifier_codes": data.get("verifier_codes") or [],
+        "memory_used": data.get("memory_used", False),
+        "memory_written": data.get("memory_written", 0),
+        "context_chars_saved": data.get("context_chars_saved", 0),
+    }
+    return {
+        "answer": data.get("answer", ""), "run": run, "trace": {"steps": data.get("steps") or []},
+        "new_aftersales": new_after, "stack": "api", "trace_id": data.get("trace_id"),
+    }
+
+
 # ---------------- input ----------------
 stored_user = st.session_state.pop("draft_user", None)
 stored_text = st.session_state.pop("draft_text", None)
@@ -192,7 +232,17 @@ with left:
     if effective_text:
         st.session_state["messages"].append({"role": "user", "content": effective_text})
         with st.spinner("Agent 处理中…"):
-            result = run_turn(effective_text, active_user, stack_key, history=st.session_state["history"])
+            try:
+                if api_url.strip():
+                    result = run_turn_http(effective_text, active_user, st.session_state["history"], api_url.strip())
+                else:
+                    result = run_turn(effective_text, active_user, stack_key, history=st.session_state["history"])
+            except Exception as exc:  # network/API error: show it in chat instead of crashing
+                result = {
+                    "answer": f"调用失败：{type(exc).__name__}: {exc}",
+                    "run": {"usage": {"total_tokens": 0}, "latency_ms": 0, "llm_calls": 0, "tool_calls": []},
+                    "trace": {"steps": []}, "new_aftersales": [], "stack": stack_key,
+                }
         run = result["run"]
         meta = (
             f"user={active_user} · {run.get('prompt_version')} · route={run.get('route', '-')} · "
