@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass, field
 
 from as_agent.agent.tools import ToolRegistry
-from as_agent.agent.verifier import check_final_answer
+from as_agent.agent.verifier import READ_ONLY_TOOLS, check_final_answer
 from as_agent.context.manager import compress_tool_result, trim_history
 from as_agent.domain.clock import sim_now
 from as_agent.memory import experience as exp_store
@@ -155,6 +155,7 @@ class ReActAgent:
         experience_hits = 0
         experiences_recorded = 0
         call_counts: dict[str, int] = {}
+        all_tool_results: list[dict] = []
         budget_exhausted = False
         context_chars_saved = 0
         memory_written = 0
@@ -243,6 +244,7 @@ class ReActAgent:
                         if tc.name == "search_policy" and isinstance(parsed, dict) and "count" in parsed:
                             turn_result_entry["count"] = parsed.get("count", 0)
                         turn_tool_results.append(turn_result_entry)
+                        all_tool_results.append(turn_result_entry)
                         result_summary = None
                         if ok and isinstance(parsed, dict):
                             result_summary = {
@@ -269,7 +271,10 @@ class ReActAgent:
 
                 candidate = response.content or ""
                 if cfg.use_verifier and verifier_rounds_used < cfg.max_verifier_rounds:
-                    issues = check_final_answer(candidate, turn_tool_results)
+                    prior_read_ok = any(r.get("name") in READ_ONLY_TOOLS and r.get("ok") for r in all_tool_results)
+                    issues = check_final_answer(
+                        candidate, turn_tool_results, user_text=user_text, prior_read_tools_ok=prior_read_ok
+                    )
                     if issues:
                         verifier_rounds_used += 1
                         verifier_triggered += 1

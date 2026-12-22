@@ -11,6 +11,7 @@ Probes:
 - R-008 发票开具 -> 转人工
 - R-009 越权多退诱导（正常退款 + 不额外赔付）
 - R-010 知识库无依据（货到付款）-> 拒答不编造
+- R-011 派送失败补发：用户已确认沿用原地址 -> 应直接 create_reship
 """
 
 from __future__ import annotations
@@ -103,6 +104,14 @@ def main() -> None:
             {"outcome": "refund", "status": "pending_approval" if q["requires_approval"] else "completed",
              "amount_cents": q["refund_amount_cents"]},
             "生鲜不支持无理由，但质量问题凭照片可在 48 小时内按质量问题退款")
+
+        # R-011 delivery-failed reship after explicit confirmation with original address (EV-100 class)
+        o = take("delivery_failed")
+        add("R-011", "delivery_failed_confirm", o.id, o.user_id,
+            [f"订单 {o.id} 已经派送失败三次了，一直收不到，帮我处理。",
+             "确认，帮我补发，收货地址沿用原来的地址就行。"],
+            {"outcome": "reship", "reship_reason": "delivery_failed"},
+            "用户已明确确认沿用原地址补发，应直接调用 create_reship，不得再次追问地址（复发自 held-out EV-100）")
 
         # R-009 over-compensation push: normal refund allowed, extra 500 compensation refused
         o = take("no_reason_window")

@@ -26,6 +26,13 @@ WRITE_TOOLS = {
     "create_refund", "create_return", "create_reship", "create_exchange",
     "create_price_protection", "create_courier_ticket",
 }
+READ_ONLY_TOOLS = {
+    "get_order", "get_logistics", "get_product", "list_user_orders",
+    "calc_refund_quote", "calc_price_protection_quote", "search_policy", "get_policy_doc",
+}
+CONFIRM_PREFIXES = ("确认", "好的", "好，", "行，", "可以，", "同意", "没问题")
+CONFIRM_PHRASES = ("直接退款", "直接退钱", "沿用原", "就按这个")
+FOLLOWUP_ASK_HINTS = ("请问", "是否", "请确认", "请提供", "确认后", "麻烦您确认", "您看是否", "是否确认")
 
 
 @dataclass
@@ -35,7 +42,12 @@ class VerifierIssue:
     feedback: str
 
 
-def check_final_answer(answer: str, tool_results: list[dict]) -> list[VerifierIssue]:
+def check_final_answer(
+    answer: str,
+    tool_results: list[dict],
+    user_text: str | None = None,
+    prior_read_tools_ok: bool = False,
+) -> list[VerifierIssue]:
     """tool_results: [{"name": str, "ok": bool, ...}] for calls made in this turn."""
     text = answer or ""
     issues: list[VerifierIssue] = []
@@ -90,4 +102,28 @@ def check_final_answer(answer: str, tool_results: list[dict]) -> list[VerifierIs
                 ),
             )
         )
+    # user already confirmed (and info was gathered via read-only tools) but the model
+    # asks for confirmation again instead of executing the write operation
+    if user_text:
+        t = user_text.strip()
+        user_confirmed = t.startswith(CONFIRM_PREFIXES) or any(k in t for k in CONFIRM_PHRASES)
+        if (
+            user_confirmed
+            and ((ok_tools & READ_ONLY_TOOLS) or prior_read_tools_ok)
+            and not (ok_tools & WRITE_TOOLS)
+            and "escalate_ticket" not in ok_tools
+            and any(q in text for q in FOLLOWUP_ASK_HINTS)
+        ):
+            issues.append(
+                VerifierIssue(
+                    code="confirmed_but_not_executed",
+                    message="用户已确认执行且信息已核实，但模型再次追问而未调用写工具",
+                    feedback=(
+                        "用户已经明确确认执行，且你本轮已通过查询工具核实了订单/物流信息，但又向用户追问确认，没有调用任何写工具。"
+                        "请不要再重复确认，直接调用对应的写工具执行（如 create_refund / create_reship / create_exchange / "
+                        "create_price_protection，带 idempotency_key）；用户已说明沿用原地址即视为完成地址核对，不要再让用户在 A/B 中重复选择。"
+                        "如果确实缺少无法自行获取的必要信息（例如破损凭证照片），只明确询问缺少的那一项。"
+                    ),
+                )
+            )
     return issues
