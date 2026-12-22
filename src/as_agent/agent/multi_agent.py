@@ -81,14 +81,15 @@ class MultiAgentOrchestrator:
         ]
         parts += [f"用户：{t}" for t in case["turns"]]
         transcript = "\n".join(parts)
-        response = self.llm.chat(
-            [
-                {"role": "system", "content": SUPERVISOR_PROMPT},
-                {"role": "user", "content": transcript},
-            ],
-            tools=None,
-            max_tokens=120,
-        )
+        messages = [
+            {"role": "system", "content": SUPERVISOR_PROMPT},
+            {"role": "user", "content": transcript},
+        ]
+        small_chat = getattr(self.llm, "small_chat", None)
+        if callable(small_chat):
+            response = small_chat(messages, max_tokens=120)  # cheap router model (fallback: main model)
+        else:
+            response = self.llm.chat(messages, tools=None, max_tokens=120)
         return _parse_route(response.content), response
 
     def run_case(self, case: dict, tracer=None) -> dict:

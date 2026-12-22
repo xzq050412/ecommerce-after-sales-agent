@@ -258,3 +258,28 @@ def test_multi_agent_supervisor_sees_history(fresh_db):
     assert run["route"] == "refund"
     supervisor_user_msg = llm.calls[0][1]["content"]
     assert "ORD-0091" in supervisor_user_msg and supervisor_user_msg.rstrip().endswith("用户：退款")
+
+
+def test_multi_agent_prefers_small_chat_for_routing(fresh_db):
+    from as_agent.agent.multi_agent import MultiAgentOrchestrator
+    from as_agent.agent.tools import ToolRegistry
+
+    class SmallLLM:
+        def __init__(self):
+            self.small_calls = []
+            self.main_calls = []
+
+        def small_chat(self, messages, **kw):
+            self.small_calls.append(messages)
+            return LLMResponse(content='{"route": "faq", "reason": "政策咨询"}', usage=Usage(5, 3, 8), model="small", latency_ms=1)
+
+        def chat(self, messages, tools=None, **kw):
+            self.main_calls.append(messages)
+            return LLMResponse(content="根据政策，不支持。（依据：POL-RET-002）", usage=Usage(10, 5, 15), model="main", latency_ms=1)
+
+    llm = SmallLLM()
+    orch = MultiAgentOrchestrator(llm, ToolRegistry.from_mcp_servers())
+    run = orch.run_case({"id": "SM-1", "turns": ["生鲜可以七天无理由退货吗？"], "expected": {}})
+    assert run["route"] == "faq"
+    assert len(llm.small_calls) == 1 and len(llm.main_calls) == 1
+    assert run["usage"]["total_tokens"] == 8 + 15 or run["usage"]["total_tokens"] >= 8

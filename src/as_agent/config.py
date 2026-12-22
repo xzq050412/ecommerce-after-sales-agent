@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     llm_model: str = "deepseek-chat"
     llm_small_model: str = "deepseek-chat"
 
+    # Optional small/fast model for routing & rewriting (separate OpenAI-compatible endpoint)
+    # If small_llm_base_url + small_llm_api_key are empty, falls back to the main endpoint.
+    small_llm_base_url: str = ""
+    small_llm_api_key: str = ""
+    small_llm_model: str = ""
+
     # Embedding / rerank (SiliconFlow OpenAI-compatible endpoints)
     embedding_base_url: str = "https://api.siliconflow.cn/v1"
     embedding_api_key: str = ""
