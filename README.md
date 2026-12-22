@@ -2,7 +2,7 @@
 
 面向电商售后场景的智能体系统（**自建仿真环境**），覆盖 Agent Loop（ReAct + 自动纠错 → 轨迹驱动的自改进闭环）、Multi-Agent、RAG、MCP、Memory、上下文优化。
 
-> **状态**：✅ 已完成（Week 1–4）— 最终配置：RAG 混合检索 + 强制引用/拒答、自动纠错 + Verifier、长期记忆、上下文优化、Multi-Agent 分诊路由、RSI 离线闭环；**v3 dev 91/91 = 100%，held-out v3 test 39/40 = 97.5%**（平均 13.6k token/单）。演示：`streamlit run app/streamlit_app.py`。失败归因与迭代见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)，简历写法见 [docs/resume_bullets.md](docs/resume_bullets.md)。
+> **状态**：✅ 已完成（Week 1–4，v1.1 增量：FastAPI 接口 + Streamlit HTTP 模式、小模型分诊、`confirmed_but_not_executed` Verifier 规则、GitHub Actions CI，见 [docs/changelog_v1.1.md](docs/changelog_v1.1.md)）— 最终配置：RAG 混合检索 + 强制引用/拒答、自动纠错 + Verifier、长期记忆、上下文优化、Multi-Agent 分诊路由、RSI 离线闭环；**v3 dev 91/91 = 100%，held-out v3 test 39/40 = 97.5%**（平均 13.6k token/单）。演示：`streamlit run app/streamlit_app.py`。失败归因与迭代见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)，简历写法见 [docs/resume_bullets.md](docs/resume_bullets.md)。
 
 ## 场景
 
@@ -44,7 +44,7 @@
 
 ## 评测结果
 
-> 模型 `deepseek-chat`；v1：dev 71 / test 31；v2 新增 20 条 RAG 专项（dev 85 / test 37）；v3 新增跨会话记忆对 2 组 + 10 轮长会话 2 条（dev 91 / test 40，held-out 已验收）；另有 10 条回归探针 `evals/regression_v1.jsonl`；`—` 表示尚未测量。
+> 模型 `deepseek-chat`；v1：dev 71 / test 31；v2 新增 20 条 RAG 专项（dev 85 / test 37）；v3 新增跨会话记忆对 2 组 + 10 轮长会话 2 条（dev 91 / test 40，held-out 已验收）；另有 11 条回归探针 `evals/regression_v1.jsonl`；`—` 表示尚未测量。
 
 | 配置 | 评测集 | 任务成功率 | 一次解决率 | 引用正确率 | 平均 token/工单 | 转人工率 |
 |---|---|---|---|---|---|---|
@@ -60,6 +60,8 @@
 | + Multi-Agent（Supervisor 路由 + 专家子 Agent + 工具子集隔离） | v3 dev（91） | 100% | 100% | 100% | **13,176** | **4.4%** |
 | **最终配置（+RSI 迭代修复，multi-v2 / rag-v3）** | v3 dev（91） | **100%** | **100%** | 100% | 13,634 | 4.4% |
 | **最终配置（held-out 验收）** | **v3 test（40）** | **97.5%**（39/40） | 97.4% | 100% | 13,374 | 2.5% |
+| **v1.1 最终配置（+小模型分诊 + confirmed Verifier 规则）** | v3 dev（91） | **100%** | 100% | 100% | 13,848 | 4.4% |
+| **v1.1 最终配置（held-out 验收）** | **v3 test（40）** | **100%**（40/40） | 97.4% | 100% | 14,129 | 5.0% |
 
 **故障注入对照（v2 dev，fault_rate=0.1，36 次注入故障）**
 
@@ -77,7 +79,8 @@
 - ¹ 运行时经验库：重试开启时瞬态故障不进入模型视野（0 命中）；关闭重试单独验证时命中 13 次、沉淀 24 条，但成功率 97.6% vs 无经验库 98.8% 无可观测提升。如实记录，不把它算作收益
 - held-out v2 test 唯一失败 EV2-016（“已签收没收到怎么办”）：模型未检索政策、未引用 `doc_id`——暴露“没检索就回答”的失败模式，留待下一轮（不拿 test 调参）
 - **Week 3（v3 dev）**：Memory 使跨会话记忆题 0/2 → 2/2；上下文优化压缩 9.6 万字符，平均 token −6.5%、长会话 −25%；Multi-Agent（路由 + 工具子集）再降 15% token、一次解决率 100%、转人工率最低 4.4%，代价是多一次分诊调用（LLM 调用 4.07 → 5.12）与更高的 P95 延迟。详见 [docs/week3_v0.4.md](docs/week3_v0.4.md)
-- **Week 4（RSI）**：失败自动归因（11 类）+ 10 条回归探针；修复“无订单号政策咨询未检索”（R-001 单 Agent 1 步 0 工具 FAIL → 检索+引用 PASS）；迭代自身引入的过宽 Verifier 规则导致长会话超出步数预算的回归被回归测试发现并回滚（同时步数 16→26、token 预算 80k→120k）。最终 dev 100% / held-out 97.5%，held-out 唯一失败 EV-100（派送失败补发，模型已获用户确认仍重复追问地址），按纪律不拿 test 调参。详见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)
+- **Week 4（RSI）**：失败自动归因（11 类）+ 回归探针（10 条，后续补充 R-011 共 11 条）；修复“无订单号政策咨询未检索”（R-001 单 Agent 1 步 0 工具 FAIL → 检索+引用 PASS）；迭代自身引入的过宽 Verifier 规则导致长会话超出步数预算的回归被回归测试发现并回滚（同时步数 16→26、token 预算 80k→120k）。最终 dev 100% / held-out 97.5%，held-out 唯一失败 EV-100（派送失败补发，模型已获用户确认仍重复追问地址），按纪律不拿 test 调参。详见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)
+- **v1.1（Week 4 补丁）**：`confirmed_but_not_executed` Verifier 规则修复 EV-100 类“已确认却重复追问”（dev 触发 9 次 / test 1 次均纠正）；FastAPI 接口 + Streamlit HTTP 模式；Supervisor 分诊切小模型（SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash`）；GitHub Actions CI；回归探针 10 → 11 条全部通过。**v1.1 held-out 40/40 = 100%**（注意：v3 test 累计运行 3 次：97.5%、97.5%、100%，如实记录于 [docs/changelog_v1.1.md](docs/changelog_v1.1.md)；延迟 P50 升至 ~12–13s）
 
 指标定义与评测方法见 [docs/eval_plan.md](docs/eval_plan.md)。
 
@@ -131,6 +134,9 @@ pytest -q                          # 运行测试
 pip install -e ".[ui]"
 streamlit run app/streamlit_app.py # 使用独立的 data/demo.db，可在侧栏一键重置
 
+# 可选：启动 FastAPI 后端，Streamlit 侧栏填 http://127.0.0.1:8000 即走 HTTP（前后端分离模式）
+python -m uvicorn as_agent.api.app:app --port 8000   # Swagger 文档: http://127.0.0.1:8000/docs
+
 # 跑评测（示例：完整配置 v3 dev）
 python scripts/run_eval.py --split dev --eval-set v3 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag final_v3
 python scripts/mine_failures.py    # 失败归因（RSI）
@@ -151,6 +157,7 @@ python -m as_agent.mcp_servers.kb_server
 - [路线图与提交规范](docs/roadmap.md)
 - 实测记录：[baseline_v0.1](docs/baseline_v0.1.md) · [rag_v0.2](docs/rag_v0.2.md) · [correction_v0.3](docs/correction_v0.3.md) · [week3_v0.4](docs/week3_v0.4.md) · [rsi_v0.5](docs/rsi_v0.5.md)
 - [评测集说明](evals/README.md)（v1 / v2 / v3 / regression_v1）
+- [v1.1 增量说明](docs/changelog_v1.1.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
 
 ## 说明
 

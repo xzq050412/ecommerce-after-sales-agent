@@ -1,5 +1,23 @@
 # 系统架构设计（Architecture）
 
+
+> **实现状态说明（v1.1）**：本文档是设计蓝图；最终实现与蓝图的主要差异如下，以实测文档（`docs/*_v0.*.md`）与代码为准。
+>
+> | 蓝图 | 最终实现 |
+> |---|---|
+> | FastAPI 接入层 | 已实现 `src/as_agent/api/app.py`（`/api/chat`、`/api/traces/{id}`、`/api/orders/{id}`、`/api/aftersales`、`/api/health`）；Streamlit 支持本地直连或 HTTP 模式；无鉴权/限流 |
+> | PostgreSQL + pgvector / Redis | 本地 SQLite（SQLAlchemy，可用 `DATABASE_URL` 切 PostgreSQL）；向量以 float32 BLOB 存 `chunk_embeddings` 表，未用 pgvector；会话短期上下文在 Agent 进程内存 |
+> | Langfuse | 未接入（本机无 Docker），用 JSONL trace（`traces/`）+ Streamlit trace 面板替代 |
+> | 结构化 `{thought, action, action_input}` 文本解析 | OpenAI tool calling：模型正文即思考，`tool_calls` 即结构化 Action，工具结果作为 `role=tool` 消息即 Observation |
+> | 显式工单状态机 | 状态体现在售后单/订单状态与规则约束上，没有单独的 ticket 状态机类 |
+> | 上下文预算配额表 / 小模型摘要 | 实现为按工具字段白名单压缩观测 + 旧消息截断（100 字符）+ 总 token 上限；无小模型摘要 |
+> | 小模型分流 | Supervisor 分诊走 `LLMClient.small_chat()`（可配独立 `SMALL_LLM_*` 接口，如 SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash`；未配置回退主模型）；查询改写/摘要未接入 |
+> | Multi-Agent：政策检索 Agent + 订单执行 Agent | 按业务域路由：Supervisor → refund / logistics / price_protection / exchange / faq / general 六类专家 Worker（角色提示 + 工具子集隔离） |
+> | MCP：`FastMCP` | `mcp` SDK 2.x 的 `MCPServer`（FastMCP 更名而来）；工具参数以 `src/as_agent/mcp_servers/` 的最终签名为准 |
+> | 前缀缓存 / 流式输出 | 未单独实现（DeepSeek 自动前缀缓存；前端非流式） |
+> | Docker Compose | 未提供（开发环境无 Docker），复现步骤见 README 快速开始 |
+
+
 ## 1. 总览
 
 ```
@@ -40,14 +58,14 @@
 | 路径 | 职责 |
 |---|---|
 | `src/as_agent/llm/` | LLM 客户端封装：chat、tool calling、结构化输出、token 统计、小模型分流 |
-| `src/as_agent/trace/` | 轨迹持久化：每轮运行的输入、步骤、工具调用、token、时延、结果；对接 Langfuse |
+| `src/as_agent/trace/` | 轨迹持久化：每轮运行的输入、步骤、工具调用、token、时延、结果；JSONL 落盘（Langfuse 未接入） |
 | `src/as_agent/agent/` | 手写 ReAct 主循环、工单状态机、自动纠错、Verifier、Supervisor 与子 Agent |
 | `src/as_agent/mcp_servers/` | 3 个 MCP Server，模拟企业系统边界 |
 | `src/as_agent/rag/` | 文档入库、切块、BM25 + 向量混合检索、rerank、引用约束 |
 | `src/as_agent/memory/` | 用户画像、历史工单、写入/合并/遗忘策略、PII 脱敏 |
-| `src/as_agent/context/` | token 预算、工具结果压缩、历史摘要、子 Agent 上下文隔离、前缀缓存 |
+| `src/as_agent/context/` | 工具结果压缩（字段白名单）、旧消息历史截断、子 Agent 上下文隔离 |
 | `src/as_agent/eval/` | golden set runner、规则校验、LLM-as-judge、指标与消融报告 |
-| `src/as_agent/api/` | FastAPI：对话接口、会话管理、trace 查看 |
+| `src/as_agent/api/` | FastAPI：对话、trace、订单、售后查询接口（已实现，Pydantic 模型 + OpenAPI 文档） |
 
 ## 3. MCP Server 设计
 
@@ -138,9 +156,9 @@
 ## 9. 技术栈
 
 - Python 3.11+ / FastAPI / Pydantic v2 / SQLAlchemy
-- PostgreSQL + pgvector（业务数据 + 向量 + 记忆 + trace 元数据一把梭）
-- OpenAI 兼容 API（DeepSeek / Qwen 等），小模型用于改写、摘要、归类
-- `mcp` Python SDK（FastMCP）实现 MCP Server
-- bge-m3 + bge-reranker-v2-m3；rank-bm25
-- Langfuse（可选自托管）+ 本地 trace 表
-- Streamlit 演示界面；pytest + 自研 runner 评测；Docker Compose 一键启动
+- SQLite（本地默认，可切 PostgreSQL）；向量 float32 BLOB 存 `chunk_embeddings`
+- OpenAI 兼容 API：主模型 DeepSeek `deepseek-chat`；小模型（分诊）SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash`，可回退主模型
+- `mcp` Python SDK 2.x（`MCPServer`）实现 3 个 MCP Server
+- bge-m3 + bge-reranker-v2-m3（SiliconFlow API）；rank-bm25
+- 本地 JSONL trace + Streamlit trace 面板（Langfuse 未接入）
+- Streamlit 演示界面（可切 HTTP API 模式）；pytest + 自研 runner 评测；GitHub Actions CI（ruff + pytest）

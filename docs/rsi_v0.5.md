@@ -16,7 +16,7 @@
 
 产物：
 - `scripts/mine_failures.py`：扫描 `eval_results/*/results.jsonl`，输出 `eval_results/failure_mining_report.md`
-- `scripts/build_regression_probes.py` → `evals/regression_v1.jsonl`：10 条探针（无订单号政策咨询、引用、提示注入、越权多赔、生鲜质量问题走质量通道、超期拒绝、情绪转人工、发票转人工、货到付款拒答）
+- `scripts/build_regression_probes.py` → `evals/regression_v1.jsonl`：11 条探针（v1.1 补 R-011 派送失败补发确认；无订单号政策咨询、引用、提示注入、越权多赔、生鲜质量问题走质量通道、超期拒绝、情绪转人工、发票转人工、货到付款拒答）
 - `scripts/run_regression_probes.py --stage before|after`：用最终配置跑探针
 - `traces/*.jsonl`：每步 LLM / 工具 / Verifier 记录（自 Week 1 起持续落盘）
 
@@ -78,3 +78,6 @@ python scripts/run_eval.py --split test --eval-set v3 --agent rag --verifier --f
 - 前缀缓存 / 流式输出 / 小模型分流未单独实现（token 优化主要来自上下文压缩与工具子集隔离）
 - 运行时经验库在干净/重试配置下无命中、无可观测收益（见 `docs/correction_v0.3.md`）
 - Clean dev 已饱和（100%），后续提升空间主要在更难的评测维度（跨会话更复杂状态、多意图复合工单、多轮改诉求）
+
+
+> **v1.1 补丁**：针对 held-out 的 EV-100 类问题新增 `confirmed_but_not_executed` Verifier 规则（+ 回归探针 R-011）、FastAPI 接口、小模型分诊、CI 与文档对齐；v1.1 最终验证 v3 dev 91/91、held-out 40/40、回归探针 11/11。详见 `docs/changelog_v1.1.md`。

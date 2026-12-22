@@ -20,7 +20,7 @@
 - [x] 自动纠错：参数校验、错误分类重试、reflection、Verifier 复核（故障注入自恢复率 0% → 96.8%；Verifier 修复 2 例）
 - [x] 运行时经验库：纠错成功案例沉淀（失败模式 → 修正动作），相似场景检索注入（已实现并验证命中/沉淀；当前评测下无可观测成功率增益，如实记录于 docs/correction_v0.3.md）
 - [x] 规则引擎：退款/价保金额计算 + 幂等 + 用户确认（Week 1 已完成，含 logistics 退款与 delivery_failed 补发）
-- [ ] 评测集 v2：引用/拒答用例已加（+20 条）；故障注入由 runner 参数控制；长会话 / 跨会话 / 多意图用例待 Week 3 补充
+- [x] 评测集 v2：引用/拒答 +20 条；故障注入由 runner 参数控制；长会话/跨会话在 v3 补充；**多意图复合工单未做**（已知缺口）
 - [x] 每项完成跑评测记录增量（v2 dev：Baseline 92.9% → +RAG 100% / 引用 100% → +纠错 100% / 故障自恢复 96.8%；v2 test held-out 97.3%）
 - **DoD**：含 RAG + 纠错版本相对基线有明显提升并有对比表 ✅（见 README 评测结果与 docs/correction_v0.3.md）；tag `v0.2-rag-correction`
 
@@ -35,8 +35,9 @@
 ### Week 4：RSI 闭环 + 打磨
 
 - [x] 失败样本自动归类（`scripts/mine_failures.py`，11 类分类）；Langfuse 未接入——本机无 Docker，改用 JSONL trace + Streamlit trace 面板替代
+- [x] FastAPI 接口（`/api/chat` 等，Pydantic + OpenAPI）+ Streamlit HTTP 模式；GitHub Actions CI；`confirmed_but_not_executed` Verifier 规则 + 回归探针 R-011（v1.1，见 `docs/changelog_v1.1.md`）
 - [x] 3 轮改进迭代（rag-v2 边界/情绪转人工 → rag-v3 检索引用 + citation_missing → 回滚过宽规则 + 放宽预算），见 `docs/rsi_v0.5.md`
-- [ ] 性能与成本：前缀缓存、流式输出、小模型分流（未单独实现；token 优化来自上下文压缩与工具子集隔离，14.5k → 13.6k/单）
+- [x] 小模型分流：Supervisor 分诊走 `small_chat()`（SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash`，未配置回退主模型）；前缀缓存、流式输出未实现（token 优化来自上下文压缩与工具子集隔离，14.5k → 13.6k/单）
 - [x] 对抗测试：提示注入、越权多赔诱导、情绪激动、生鲜坚持无理由、超范围请求、拒答（v1–v3 + 回归探针）
 - [x] 交付：Streamlit demo + trace 面板（`app/streamlit_app.py`）、README、各阶段评测报告与失败复盘（demo 视频未录，可 `streamlit run` 现场演示）
 - **DoD**：本机无 Docker，未提供 docker compose；复现路径 = `seed_data.py` → `build_embeddings.py` → `pytest` → `streamlit run` / `run_eval.py`，全部写入 README 快速开始 ✅（最终 tag `v1.0.0`）
