@@ -120,6 +120,11 @@ with st.expander("快捷演示场景（点击填入输入框）", expanded=False
         "跨会话记忆 ① 先退款": ("U-0023", f"订单 {o_refund} 的「{order_title(o_refund)}」不想要了，帮我退货退款，直接退钱。"),
         "跨会话记忆 ② 再问进度（先点「清空对话」）": ("U-0023", "你好，我之前申请的那个退款现在到哪一步了？"),
         "政策咨询（带引用）": (user_id, "物流显示已签收但我没收到货怎么办？"),
+        "复合工单：换货 + 价保": (
+            user_id,
+            f"两个订单一起处理，我都确认按规则直接办理：① 订单 {find_order_by_tag('quality_within')} 的「{order_title(find_order_by_tag('quality_within'))}」开胶了，有照片，我要换货；"
+            f"② 订单 {find_order_by_tag('pp_eligible_7d')} 的「{order_title(find_order_by_tag('pp_eligible_7d'))}」昨天降价了，申请价保退差价。",
+        ),
     }
     cols = st.columns(4)
     for i, (label, (preset_uid, text)) in enumerate(presets.items()):
