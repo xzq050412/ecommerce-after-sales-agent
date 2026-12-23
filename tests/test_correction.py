@@ -316,3 +316,14 @@ def test_verifier_confirmed_but_not_executed_loop_triggers_reship(fresh_db):
     with db_base.session_scope() as s:
         rows = s.scalars(select(Aftersale).where(Aftersale.order_id == order.id, Aftersale.type == "reship")).all()
         assert len(rows) == 1
+
+
+def test_verifier_detects_promise_to_forward_to_specialist():
+    answer = "开发票属于财务类事项，需要由专门的财务专员为您处理，我这边无法直接开具。为了帮您准确转交，请提供订单号，我会把您的开票需求一并转给专员跟进。"
+    issues = check_final_answer(answer, tool_results=[{"name": "search_policy", "ok": True, "count": 3}])
+    assert "escalation_not_executed" in _codes(issues)
+    # actually escalated -> clean
+    issues = check_final_answer(answer.replace("一并转给专员跟进", "已为您登记转人工"), tool_results=[{"name": "escalate_ticket", "ok": True}])
+    assert "escalation_not_executed" not in _codes(issues)
+    # policy explanation asking the user is still not a promise
+    assert not check_final_answer("这类问题需要转人工核实，您是否同意？", tool_results=[])
