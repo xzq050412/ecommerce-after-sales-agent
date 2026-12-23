@@ -15,7 +15,7 @@
 > | Multi-Agent：政策检索 Agent + 订单执行 Agent | 按业务域：Supervisor（multi-v3）拆解 1–4 个子任务 → refund / logistics / price_protection / exchange / faq / general 六类专家 Worker（角色提示 + 工具子集隔离）；单意图走原单专家路径，多意图时不同订单 Worker 并行（ThreadPoolExecutor）、同订单顺序执行 |
 > | MCP：`FastMCP` | `mcp` SDK 2.x 的 `MCPServer`（FastMCP 更名而来）；工具参数以 `src/as_agent/mcp_servers/` 的最终签名为准 |
 > | 前缀缓存 / 流式输出 | 未单独实现（DeepSeek 自动前缀缓存；前端非流式） |
-> | Docker Compose | 未提供（开发环境无 Docker），复现步骤见 README 快速开始 |
+> | Docker Compose | 提供 `Dockerfile` + `docker-compose.yml`（`api`:8000 + `ui`:8501，首次启动自动 seed/建向量）；**开发机无 Docker，未本地构建实测**，说明见 `docs/docker.md` |
 > | 评测判分 | 规则判分器为主（确定性动作/金额/引用/拒绝）；v1.2.1 增加可选的 LLM-as-judge 三维度软评分（1–5 分，不看规则判分结果，仅作参考；见 `docs/llm_judge.md`） |
 
 

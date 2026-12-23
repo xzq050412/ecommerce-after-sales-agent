@@ -157,6 +157,10 @@ streamlit run app/streamlit_app.py # 使用独立的 data/demo.db，可在侧栏
 # 可选：启动 FastAPI 后端，Streamlit 侧栏填 http://127.0.0.1:8000 即走 HTTP（前后端分离模式）
 python -m uvicorn as_agent.api.app:app --port 8000   # Swagger 文档: http://127.0.0.1:8000/docs
 
+# 可选：Docker Compose 一键启动（api:8000 + ui:8501，需安装 Docker Desktop；详见 docs/docker.md）
+copy .env.example .env    # 填入 API key
+docker compose up --build -d  # Streamlit: http://localhost:8501  Swagger: http://localhost:8000/docs
+
 # 跑评测（示例：完整配置 v3 dev；加 --llm-judge 可同时输出软评分）
 python scripts/run_eval.py --split dev --eval-set v3 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag final_v3
 python scripts/run_llm_judge.py --run eval_results/<run_dir> --eval-set v3   # 对已有结果离线做 LLM-as-judge
@@ -178,7 +182,7 @@ python -m as_agent.mcp_servers.kb_server
 - [路线图与提交规范](docs/roadmap.md)
 - 实测记录：[baseline_v0.1](docs/baseline_v0.1.md) · [rag_v0.2](docs/rag_v0.2.md) · [correction_v0.3](docs/correction_v0.3.md) · [week3_v0.4](docs/week3_v0.4.md) · [rsi_v0.5](docs/rsi_v0.5.md)
 - [评测集说明](evals/README.md)（v1 / v2 / v3 / regression_v1 / multi_intent_v1）
-- [v1.1 增量说明](docs/changelog_v1.1.md) · [v1.2 增量说明](docs/changelog_v1.2.md) · [LLM-as-judge 软评分](docs/llm_judge.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
+- [v1.1 增量说明](docs/changelog_v1.1.md) · [v1.2 增量说明](docs/changelog_v1.2.md) · [LLM-as-judge 软评分](docs/llm_judge.md) · [Docker 启动说明](docs/docker.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
 
 ## 说明
 

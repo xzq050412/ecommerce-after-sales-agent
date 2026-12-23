@@ -1,0 +1,49 @@
+services:
+  api:
+    build: .
+    image: ecommerce-after-sales-agent:local
+    command: ["python", "-m", "uvicorn", "as_agent.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    env_file: .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///data/after_sales.db}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./traces:/app/traces
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  ui:
+    build: .
+    image: ecommerce-after-sales-agent:local
+    command:
+      - python
+      - -m
+      - streamlit
+      - run
+      - app/streamlit_app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+      - --browser.gatherUsageStats=false
+    env_file: .env
+    environment:
+      # Streamlit 服务端通过 compose 内网调用 API；也可在侧栏手动改成 http://127.0.0.1:8000
+      AS_AGENT_API_URL: ${AS_AGENT_API_URL:-http://api:8000}
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./data:/app/data
+      - ./traces:/app/traces
+    depends_on:
+      api:
+        condition: service_healthy
