@@ -332,6 +332,8 @@ def test_verifier_detects_promise_to_forward_to_specialist():
         "该申请已超过时限，如仍有争议可转人工处理（依据：POL-RET-003）。",
         "这种情况可以转交人工核实，您也可以补充凭证后重新申请。",
         "如有疑问建议转给专员进一步确认，是否继续？",
+        "如果您确认需要转人工，我立即为您转接专员跟进核实。",
+        "若核实无果，会为您转交专员处理。",
     ]:
         issues = check_final_answer(conditional, tool_results=[{"name": "calc_refund_quote", "ok": True}])
         assert "escalation_not_executed" not in _codes(issues), conditional
