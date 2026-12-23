@@ -12,7 +12,7 @@
 > | 显式工单状态机 | 状态体现在售后单/订单状态与规则约束上，没有单独的 ticket 状态机类 |
 > | 上下文预算配额表 / 小模型摘要 | 实现为按工具字段白名单压缩观测 + 旧消息截断（100 字符）+ 总 token 上限；无小模型摘要 |
 > | 小模型分流 | Supervisor 分诊走 `LLMClient.small_chat()`（可配独立 `SMALL_LLM_*` 接口，如 SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash`；未配置回退主模型）；查询改写/摘要未接入 |
-> | Multi-Agent：政策检索 Agent + 订单执行 Agent | 按业务域路由：Supervisor → refund / logistics / price_protection / exchange / faq / general 六类专家 Worker（角色提示 + 工具子集隔离） |
+> | Multi-Agent：政策检索 Agent + 订单执行 Agent | 按业务域：Supervisor（multi-v3）拆解 1–4 个子任务 → refund / logistics / price_protection / exchange / faq / general 六类专家 Worker（角色提示 + 工具子集隔离）；单意图走原单专家路径，多意图时不同订单 Worker 并行（ThreadPoolExecutor）、同订单顺序执行 |
 > | MCP：`FastMCP` | `mcp` SDK 2.x 的 `MCPServer`（FastMCP 更名而来）；工具参数以 `src/as_agent/mcp_servers/` 的最终签名为准 |
 > | 前缀缓存 / 流式输出 | 未单独实现（DeepSeek 自动前缀缓存；前端非流式） |
 > | Docker Compose | 未提供（开发环境无 Docker），复现步骤见 README 快速开始 |

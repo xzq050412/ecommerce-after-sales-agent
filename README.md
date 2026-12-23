@@ -2,7 +2,7 @@
 
 面向电商售后场景的智能体系统（**自建仿真环境**），覆盖 Agent Loop（ReAct + 自动纠错 → 轨迹驱动的自改进闭环）、Multi-Agent、RAG、MCP、Memory、上下文优化。
 
-> **状态**：✅ 已完成（Week 1–4，v1.1 增量：FastAPI 接口 + Streamlit HTTP 模式、小模型分诊、`confirmed_but_not_executed` Verifier 规则、GitHub Actions CI，见 [docs/changelog_v1.1.md](docs/changelog_v1.1.md)）— 最终配置：RAG 混合检索 + 强制引用/拒答、自动纠错 + Verifier、长期记忆、上下文优化、Multi-Agent 分诊路由、RSI 离线闭环；**v3 dev 91/91 = 100%，held-out v3 test 39/40 = 97.5%**（平均 13.6k token/单）。演示：`streamlit run app/streamlit_app.py`。失败归因与迭代见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)，简历写法见 [docs/resume_bullets.md](docs/resume_bullets.md)。
+> **状态**：✅ 已完成（Week 1–4；v1.1：FastAPI 接口 + Streamlit HTTP 模式、小模型分诊、`confirmed_but_not_executed` Verifier 规则、GitHub Actions CI，见 [docs/changelog_v1.1.md](docs/changelog_v1.1.md)；v1.2：多意图复合工单——Supervisor 拆解 1–4 个子任务、不同订单专家 Worker 并行、composite 判分、6 条多意图探针 6/6，见 [docs/changelog_v1.2.md](docs/changelog_v1.2.md)）— 最终配置：RAG 混合检索 + 强制引用/拒答、自动纠错 + Verifier、长期记忆、上下文优化、Multi-Agent 分诊/拆解并行、RSI 离线闭环；**v3 dev 91/91 = 100%，held-out v3 test 40/40 = 100%**（平均 14.3–14.6k token/单）。演示：`streamlit run app/streamlit_app.py`。失败归因与迭代见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)，简历写法见 [docs/resume_bullets.md](docs/resume_bullets.md)。
 
 ## 场景
 
@@ -17,7 +17,7 @@
 | Agent Loop（ReAct） | 手写主循环：Thought → Action → Observation，结构化输出、最大步数/超时/token 预算 |
 | 自动纠错 | 参数 Pydantic 校验 → 错误分类重试 → 带错误反思 → Verifier 独立复核 → 熔断转人工 |
 | RSI 闭环 | 在线：纠错经验沉淀到经验库，相似错误检索注入；离线：轨迹落库 → 失败 自动归类 → 改 prompt/工具/检索 → 回归评测 → 版本对比 |
-| Multi-Agent | Supervisor + 政策检索 / 订单执行 / 质检复核子 Agent，上下文隔离 |
+| Multi-Agent | Supervisor 分诊/拆解（1–4 个子任务）+ 按业务域专家 Worker（工具子集隔离、上下文隔离）；多意图不同订单并行 |
 | 上下文优化 | token 预算配额、工具结果压缩、历史摘要、结构化状态、前缀缓存 |
 | RAG | 政策文档混合检索（BM25 + 向量）+ rerank + 强制引用 + 无依据拒答 |
 | MCP | 3 个 MCP Server：`order-mcp`（只读）、`aftersale-mcp`（写 + 幂等 + 审计）、`kb-mcp` |
@@ -44,7 +44,7 @@
 
 ## 评测结果
 
-> 模型 `deepseek-chat`；v1：dev 71 / test 31；v2 新增 20 条 RAG 专项（dev 85 / test 37）；v3 新增跨会话记忆对 2 组 + 10 轮长会话 2 条（dev 91 / test 40，held-out 已验收）；另有 11 条回归探针 `evals/regression_v1.jsonl`；`—` 表示尚未测量。
+> 模型 `deepseek-chat`；v1：dev 71 / test 31；v2 新增 20 条 RAG 专项（dev 85 / test 37）；v3 新增跨会话记忆对 2 组 + 10 轮长会话 2 条（dev 91 / test 40，held-out 已验收）；另有 11 条回归探针 `evals/regression_v1.jsonl` 与 6 条多意图复合工单探针 `evals/multi_intent_v1.jsonl`（不扩大 v3 规模）；`—` 表示尚未测量。
 
 | 配置 | 评测集 | 任务成功率 | 一次解决率 | 引用正确率 | 平均 token/工单 | 转人工率 |
 |---|---|---|---|---|---|---|
@@ -62,6 +62,14 @@
 | **最终配置（held-out 验收）** | **v3 test（40）** | **97.5%**（39/40） | 97.4% | 100% | 13,374 | 2.5% |
 | **v1.1 最终配置（+小模型分诊 + confirmed Verifier 规则）** | v3 dev（91） | **100%** | 100% | 100% | 13,848 | 4.4% |
 | **v1.1 最终配置（held-out 验收）** | **v3 test（40）** | **100%**（40/40） | 97.4% | 100% | 14,129 | 5.0% |
+| **v1.2 最终配置（+多意图拆解与并行，multi-v3）** | v3 dev（91） | **100%**（91/91） | 98.9% | 100% | 14,309 | 5.5% |
+| **v1.2 最终配置（held-out 验收）** | **v3 test（40）** | **100%**（40/40） | 100% | 100% | 14,601 | 2.5% |
+
+**多意图复合工单探针（`evals/multi_intent_v1.jsonl`，6 条，dev-only）**
+
+| 诉求组合 | 用例数 | 通过 | 路由 | 平均 token | 延迟 P50 / P95 |
+|---|---|---|---|---|---|
+| 换货+价保 / 退款+丢件补发 / 两单退款 / 退款+咨询 / 价保+发票 / 三意图 | 6 | **6/6** | 全部 `composite:...`，不同订单并行、同订单顺序 | 26,993 | 7.08s / 10.00s |
 
 **故障注入对照（v2 dev，fault_rate=0.1，36 次注入故障）**
 
@@ -81,6 +89,7 @@
 - **Week 3（v3 dev）**：Memory 使跨会话记忆题 0/2 → 2/2；上下文优化压缩 9.6 万字符，平均 token −6.5%、长会话 −25%；Multi-Agent（路由 + 工具子集）再降 15% token、一次解决率 100%、转人工率最低 4.4%，代价是多一次分诊调用（LLM 调用 4.07 → 5.12）与更高的 P95 延迟。详见 [docs/week3_v0.4.md](docs/week3_v0.4.md)
 - **Week 4（RSI）**：失败自动归因（11 类）+ 回归探针（10 条，后续补充 R-011 共 11 条）；修复“无订单号政策咨询未检索”（R-001 单 Agent 1 步 0 工具 FAIL → 检索+引用 PASS）；迭代自身引入的过宽 Verifier 规则导致长会话超出步数预算的回归被回归测试发现并回滚（同时步数 16→26、token 预算 80k→120k）。最终 dev 100% / held-out 97.5%，held-out 唯一失败 EV-100（派送失败补发，模型已获用户确认仍重复追问地址），按纪律不拿 test 调参。详见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)
 - **v1.1（Week 4 补丁）**：`confirmed_but_not_executed` Verifier 规则修复 EV-100 类“已确认却重复追问”（dev 触发 9 次 / test 1 次均纠正）；FastAPI 接口 + Streamlit HTTP 模式；Supervisor 分诊切小模型（SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash`）；GitHub Actions CI；回归探针 10 → 11 条全部通过。**v1.1 held-out 40/40 = 100%**（注意：v3 test 累计运行 3 次：97.5%、97.5%、100%，如实记录于 [docs/changelog_v1.1.md](docs/changelog_v1.1.md)；延迟 P50 升至 ~12–13s）
+- **v1.2（多意图复合工单）**：Supervisor（multi-v3）把同时包含多个独立诉求/多个订单的对话拆成 1–4 个子任务（`subtasks[{route, order_id, request}]`），每个 Worker 上下文隔离 + 工具子集隔离；不同订单 `ThreadPoolExecutor` 并行、同订单顺序；判分器新增 `outcome=composite` 按订单逐项校验；**6 条多意图探针 6/6**，回归探针 11/11，v3 dev 91/91、test 40/40。迭代中由评测暴露并修复：长会话被误拆（EV3-009）、转接承诺短语过宽/过窄（R-001/R-005/R-008/EV-015）、判分器禁止短语误伤疑问句（EV2-006）。详见 [docs/changelog_v1.2.md](docs/changelog_v1.2.md)
 
 指标定义与评测方法见 [docs/eval_plan.md](docs/eval_plan.md)。
 
@@ -91,6 +100,7 @@
 - [x] Week 2：ReAct 主循环加固、RAG（向量 + rerank + 引用/拒答）、自动纠错 + Verifier、运行时经验库、评测集 v2（`v0.2-rag-correction`）
 - [x] Week 3：Memory、上下文优化、Multi-Agent、评测集 v3、消融实验（`v0.3-memory-context-multiagent`）
 - [x] Week 4：RSI 闭环（失败归因 + 回归探针 + 3 轮迭代）、Streamlit demo + trace 面板、最终 held-out 验收（`v1.0.0`）
+- [x] v1.1 / v1.2：FastAPI + 小模型分诊 + CI（`v1.1.0`）；多意图复合工单拆解 + 并行 Worker + composite 判分 + 6 条探针（`v1.2.0`）
 
 详见 [docs/roadmap.md](docs/roadmap.md)。
 
@@ -156,8 +166,8 @@ python -m as_agent.mcp_servers.kb_server
 - [评测方案](docs/eval_plan.md)
 - [路线图与提交规范](docs/roadmap.md)
 - 实测记录：[baseline_v0.1](docs/baseline_v0.1.md) · [rag_v0.2](docs/rag_v0.2.md) · [correction_v0.3](docs/correction_v0.3.md) · [week3_v0.4](docs/week3_v0.4.md) · [rsi_v0.5](docs/rsi_v0.5.md)
-- [评测集说明](evals/README.md)（v1 / v2 / v3 / regression_v1）
-- [v1.1 增量说明](docs/changelog_v1.1.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
+- [评测集说明](evals/README.md)（v1 / v2 / v3 / regression_v1 / multi_intent_v1）
+- [v1.1 增量说明](docs/changelog_v1.1.md) · [v1.2 增量说明](docs/changelog_v1.2.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
 
 ## 说明
 

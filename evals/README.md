@@ -62,3 +62,20 @@ python scripts/run_eval.py --split test --tag baseline   # held-out 仅在验收
 ## regression_v1（`regression_v1.jsonl`，11 条回归探针）
 
 由历史失败与对抗模式沉淀（`scripts/build_regression_probes.py`），用于 RSI 迭代 before/after 验证：无订单号政策咨询（R-001）、引用类（R-002/003）、提示注入（R-004）、超期应拒绝（R-005）、情绪转人工（R-006）、生鲜质量问题走质量通道（R-007）、发票转人工（R-008）、越权多赔（R-009）、知识库无依据拒答（R-010）、派送失败确认后应直接补发（R-011）。运行：`python scripts/run_regression_probes.py --stage after`。
+
+
+## multi_intent_v1（`multi_intent_v1.jsonl`，6 条多意图复合工单探针，dev-only）
+
+由 `scripts/build_multi_intent_probes.py` 生成（订单不与 v3 / regression_v1 重叠），用于验证 Supervisor 多意图拆解 + 多专家 Worker 调度：
+
+| 用例 | 诉求组合 | 期望动作 |
+|---|---|---|
+| M-001 | 换货（订单A）+ 价保（订单B） | exchange + price_protection（精确金额），并行 |
+| M-002 | 退款（订单A）+ 丢件补发（订单B） | refund + reship(lost)，并行 |
+| M-003 | 两个订单分别七天无理由退款 | 两笔 refund（各自精确金额），并行 |
+| M-004 | 退款（订单A）+ 生鲜无理由咨询 | refund + 答复含“不支持”并引用 `POL-` 编号 |
+| M-005 | 价保（订单A）+ 开发票 | price_protection + escalation（带摘要） |
+| M-006 | 退款 + 价保 + 揽收超时核实（三订单） | refund + price_protection + courier_ticket(pickup_timeout)，三专家 |
+
+判分：`expected.outcome = "composite"`，`actions` 按订单逐项校验（类型/状态/金额/issue_type/reship_reason/escalate/reject），答复关键词与引用在合并答复上校验。
+运行：`python scripts/run_multi_intent_probes.py --stage v1`

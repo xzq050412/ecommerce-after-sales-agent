@@ -20,7 +20,7 @@
 - [x] 自动纠错：参数校验、错误分类重试、reflection、Verifier 复核（故障注入自恢复率 0% → 96.8%；Verifier 修复 2 例）
 - [x] 运行时经验库：纠错成功案例沉淀（失败模式 → 修正动作），相似场景检索注入（已实现并验证命中/沉淀；当前评测下无可观测成功率增益，如实记录于 docs/correction_v0.3.md）
 - [x] 规则引擎：退款/价保金额计算 + 幂等 + 用户确认（Week 1 已完成，含 logistics 退款与 delivery_failed 补发）
-- [x] 评测集 v2：引用/拒答 +20 条；故障注入由 runner 参数控制；长会话/跨会话在 v3 补充；**多意图复合工单未做**（已知缺口）
+- [x] 评测集 v2：引用/拒答 +20 条；故障注入由 runner 参数控制；长会话/跨会话在 v3 补充；多意图复合工单在 v1.2 补齐（`evals/multi_intent_v1.jsonl`，6/6）
 - [x] 每项完成跑评测记录增量（v2 dev：Baseline 92.9% → +RAG 100% / 引用 100% → +纠错 100% / 故障自恢复 96.8%；v2 test held-out 97.3%）
 - **DoD**：含 RAG + 纠错版本相对基线有明显提升并有对比表 ✅（见 README 评测结果与 docs/correction_v0.3.md）；tag `v0.2-rag-correction`
 
@@ -41,6 +41,7 @@
 - [x] 对抗测试：提示注入、越权多赔诱导、情绪激动、生鲜坚持无理由、超范围请求、拒答（v1–v3 + 回归探针）
 - [x] 交付：Streamlit demo + trace 面板（`app/streamlit_app.py`）、README、各阶段评测报告与失败复盘（demo 视频未录，可 `streamlit run` 现场演示）
 - **DoD**：本机无 Docker，未提供 docker compose；复现路径 = `seed_data.py` → `build_embeddings.py` → `pytest` → `streamlit run` / `run_eval.py`，全部写入 README 快速开始 ✅（最终 tag `v1.0.0`）
+- **v1.2 补丁**（多意图复合工单）：Supervisor multi-v3 拆解 1–4 个子任务 → 不同订单专家 Worker 并行（同订单顺序）→ 合并答复；判分支持 composite 多动作；`evals/multi_intent_v1.jsonl` 6 条探针 6/6；见 `docs/changelog_v1.2.md`
 
 ### 优先级（时间不够时从后往前砍）
 
