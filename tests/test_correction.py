@@ -327,3 +327,11 @@ def test_verifier_detects_promise_to_forward_to_specialist():
     assert "escalation_not_executed" not in _codes(issues)
     # policy explanation asking the user is still not a promise
     assert not check_final_answer("这类问题需要转人工核实，您是否同意？", tool_results=[])
+    # conditional advice must never be treated as an escalation promise
+    for conditional in [
+        "该申请已超过时限，如仍有争议可转人工处理（依据：POL-RET-003）。",
+        "这种情况可以转交人工核实，您也可以补充凭证后重新申请。",
+        "如有疑问建议转给专员进一步确认，是否继续？",
+    ]:
+        issues = check_final_answer(conditional, tool_results=[{"name": "calc_refund_quote", "ok": True}])
+        assert "escalation_not_executed" not in _codes(issues), conditional
