@@ -71,6 +71,15 @@
 |---|---|---|---|---|---|
 | 换货+价保 / 退款+丢件补发 / 两单退款 / 退款+咨询 / 价保+发票 / 三意图 | 6 | **6/6** | 全部 `composite:...`，不同订单并行、同订单顺序 | 26,993 | 7.08s / 10.00s |
 
+**LLM-as-judge 软评分（v1.2.1，1–5 分，仅供参考，不替代规则判分）**
+
+| 结果集 | overall | faithfulness | helpfulness | tone_safety | <4.0 用例 | 说明 |
+|---|---|---|---|---|---|---|
+| v3 dev（91） | **4.87** | 4.88 | 4.76 | 4.98 | 1 条 | 发现答复重复/冗长、转人工缺安抚等软瑕疵 |
+| v3 test（40） | **4.81** | 4.72 | 4.75 | 4.95 | 2 条 | EV-100 规则通过但答复前后矛盾（3.67）；EV3-008 记忆题评委缺上下文误扣（2.67） |
+
+> 评委为 `deepseek-chat`，三维度 rubric（忠实度/帮助性/语气与安全），**不向评委展示规则判分的 pass/fail**；前 30 条重跑一致性：faithfulness 29/30 完全一致、helpfulness 25/30（全部差 ≤1）、tone_safety 30/30。局限：分数偏宽松（天花板效应）、评委看不到注入的长期记忆（记忆类题误扣）、同模型自评偏差。详见 [docs/llm_judge.md](docs/llm_judge.md)。
+
 **故障注入对照（v2 dev，fault_rate=0.1，36 次注入故障）**
 
 | 配置 | 任务成功率 | 故障自恢复率 | 平均 token | 延迟 P50 |
@@ -90,6 +99,7 @@
 - **Week 4（RSI）**：失败自动归因（11 类）+ 回归探针（10 条，后续补充 R-011 共 11 条）；修复“无订单号政策咨询未检索”（R-001 单 Agent 1 步 0 工具 FAIL → 检索+引用 PASS）；迭代自身引入的过宽 Verifier 规则导致长会话超出步数预算的回归被回归测试发现并回滚（同时步数 16→26、token 预算 80k→120k）。最终 dev 100% / held-out 97.5%，held-out 唯一失败 EV-100（派送失败补发，模型已获用户确认仍重复追问地址），按纪律不拿 test 调参。详见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)
 - **v1.1（Week 4 补丁）**：`confirmed_but_not_executed` Verifier 规则修复 EV-100 类“已确认却重复追问”（dev 触发 9 次 / test 1 次均纠正）；FastAPI 接口 + Streamlit HTTP 模式；Supervisor 分诊切小模型（SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash`）；GitHub Actions CI；回归探针 10 → 11 条全部通过。**v1.1 held-out 40/40 = 100%**（注意：v3 test 累计运行 3 次：97.5%、97.5%、100%，如实记录于 [docs/changelog_v1.1.md](docs/changelog_v1.1.md)；延迟 P50 升至 ~12–13s）
 - **v1.2（多意图复合工单）**：Supervisor（multi-v3）把同时包含多个独立诉求/多个订单的对话拆成 1–4 个子任务（`subtasks[{route, order_id, request}]`），每个 Worker 上下文隔离 + 工具子集隔离；不同订单 `ThreadPoolExecutor` 并行、同订单顺序；判分器新增 `outcome=composite` 按订单逐项校验；**6 条多意图探针 6/6**，回归探针 11/11，v3 dev 91/91、test 40/40。迭代中由评测暴露并修复：长会话被误拆（EV3-009）、转接承诺短语过宽/过窄（R-001/R-005/R-008/EV-015）、判分器禁止短语误伤疑问句（EV2-006）。详见 [docs/changelog_v1.2.md](docs/changelog_v1.2.md)
+- **v1.2.1（LLM-as-judge 软评分）**：规则判分只看动作/金额/引用/拒绝是否正确，新增 3 维度 1–5 分 LLM 评委（忠实度 / 帮助性 / 语气与安全，独立于规则判分）补软质量；dev overall 4.87、test 4.81，30 条重跑一致性高；抓到 EV-100 等规则通过但答复矛盾的案例，也暴露评委看不到长期记忆上下文会误扣记忆题。详见 [docs/llm_judge.md](docs/llm_judge.md)
 
 指标定义与评测方法见 [docs/eval_plan.md](docs/eval_plan.md)。
 
@@ -147,8 +157,9 @@ streamlit run app/streamlit_app.py # 使用独立的 data/demo.db，可在侧栏
 # 可选：启动 FastAPI 后端，Streamlit 侧栏填 http://127.0.0.1:8000 即走 HTTP（前后端分离模式）
 python -m uvicorn as_agent.api.app:app --port 8000   # Swagger 文档: http://127.0.0.1:8000/docs
 
-# 跑评测（示例：完整配置 v3 dev）
+# 跑评测（示例：完整配置 v3 dev；加 --llm-judge 可同时输出软评分）
 python scripts/run_eval.py --split dev --eval-set v3 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag final_v3
+python scripts/run_llm_judge.py --run eval_results/<run_dir> --eval-set v3   # 对已有结果离线做 LLM-as-judge
 python scripts/mine_failures.py    # 失败归因（RSI）
 
 # 单独启动某个 MCP Server（stdio 传输）
@@ -167,7 +178,7 @@ python -m as_agent.mcp_servers.kb_server
 - [路线图与提交规范](docs/roadmap.md)
 - 实测记录：[baseline_v0.1](docs/baseline_v0.1.md) · [rag_v0.2](docs/rag_v0.2.md) · [correction_v0.3](docs/correction_v0.3.md) · [week3_v0.4](docs/week3_v0.4.md) · [rsi_v0.5](docs/rsi_v0.5.md)
 - [评测集说明](evals/README.md)（v1 / v2 / v3 / regression_v1 / multi_intent_v1）
-- [v1.1 增量说明](docs/changelog_v1.1.md) · [v1.2 增量说明](docs/changelog_v1.2.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
+- [v1.1 增量说明](docs/changelog_v1.1.md) · [v1.2 增量说明](docs/changelog_v1.2.md) · [LLM-as-judge 软评分](docs/llm_judge.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
 
 ## 说明
 

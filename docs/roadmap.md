@@ -42,6 +42,7 @@
 - [x] 交付：Streamlit demo + trace 面板（`app/streamlit_app.py`）、README、各阶段评测报告与失败复盘（demo 视频未录，可 `streamlit run` 现场演示）
 - **DoD**：本机无 Docker，未提供 docker compose；复现路径 = `seed_data.py` → `build_embeddings.py` → `pytest` → `streamlit run` / `run_eval.py`，全部写入 README 快速开始 ✅（最终 tag `v1.0.0`）
 - **v1.2 补丁**（多意图复合工单）：Supervisor multi-v3 拆解 1–4 个子任务 → 不同订单专家 Worker 并行（同订单顺序）→ 合并答复；判分支持 composite 多动作；`evals/multi_intent_v1.jsonl` 6 条探针 6/6；见 `docs/changelog_v1.2.md`
+- **v1.2.1 补丁**（LLM-as-judge 软评分）：三维度 1–5 分评委（忠实度/帮助性/语气与安全，不看规则判分结果），`run_eval.py --llm-judge` / `scripts/run_llm_judge.py` 离线打分；dev 4.87、test 4.81；30 条重跑一致性；详见 `docs/llm_judge.md`
 
 ### 优先级（时间不够时从后往前砍）
 
