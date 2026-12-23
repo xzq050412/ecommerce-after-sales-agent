@@ -36,7 +36,7 @@ def configure_engine(url: str | None = None) -> Engine:
     url = url or database_url()
     kwargs: dict = {}
     if url.startswith("sqlite"):
-        kwargs["connect_args"] = {"check_same_thread": False}
+        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 15}
         if ":memory:" not in url:
             Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
     _engine = create_engine(url, **kwargs)

@@ -199,6 +199,7 @@ def run_turn_http(text: str, uid: str, history: list[dict] | None, base_url: str
         "memory_used": data.get("memory_used", False),
         "memory_written": data.get("memory_written", 0),
         "context_chars_saved": data.get("context_chars_saved", 0),
+        "subtasks": data.get("subtasks") or [],
     }
     return {
         "answer": data.get("answer", ""), "run": run, "trace": {"steps": data.get("steps") or []},
@@ -244,8 +245,10 @@ with left:
                     "trace": {"steps": []}, "new_aftersales": [], "stack": stack_key,
                 }
         run = result["run"]
+        n_sub = len(run.get("subtasks") or [])
+        sub_txt = f" · 子任务={n_sub}" if n_sub > 1 else ""
         meta = (
-            f"user={active_user} · {run.get('prompt_version')} · route={run.get('route', '-')} · "
+            f"user={active_user} · {run.get('prompt_version')} · route={run.get('route', '-')}{sub_txt} · "
             f"tokens={run['usage']['total_tokens']} · {run['latency_ms'] / 1000:.1f}s · "
             f"llm_calls={run['llm_calls']} · tools={len(run['tool_calls'])}"
         )

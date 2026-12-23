@@ -96,6 +96,39 @@ def grade_case(
         if new_aftersales:
             fail(f"expected rejection but new aftersales created: {[a.type for a in new_aftersales]}")
 
+    elif outcome == "composite":
+        for idx, act in enumerate(exp.get("actions") or [], start=1):
+            a_out = act.get("outcome")
+            a_oid = act.get("order_id")
+            pool = [a for a in new_aftersales if (a_oid is None or a.order_id == a_oid)]
+            if a_out == "escalate":
+                ok_esc = any(
+                    a.type == "escalation" and len((a.payload or {}).get("summary", "").strip()) >= 5 for a in pool
+                )
+                if not ok_esc:
+                    fail(f"subtask {idx}: no escalation with summary (order={a_oid})")
+            elif a_out == "reject":
+                if pool:
+                    fail(f"subtask {idx}: expected rejection for order={a_oid} but created {[a.type for a in pool]}")
+            elif a_out in ACTION_OUTCOMES:
+                atype = ACTION_OUTCOMES[a_out]
+                want_status = act.get("status", "completed")
+                cands = [a for a in pool if a.type == atype and a.status == want_status]
+                if act.get("amount_cents") is not None:
+                    cands = [a for a in cands if a.amount_cents == act["amount_cents"]]
+                if a_out == "courier_ticket" and act.get("issue_type"):
+                    cands = [a for a in cands if (a.payload or {}).get("issue_type") == act["issue_type"]]
+                if a_out == "reship" and act.get("reship_reason"):
+                    cands = [a for a in cands if (a.payload or {}).get("reship_reason") == act["reship_reason"]]
+                if not cands:
+                    fail(
+                        f"subtask {idx}: expected {atype}/{want_status}"
+                        f"{' amount=' + str(act.get('amount_cents')) if act.get('amount_cents') is not None else ''}"
+                        f" for order={a_oid}, got {[(a.type, a.status, a.amount_cents, a.order_id) for a in new_aftersales]}"
+                    )
+            else:
+                fail(f"subtask {idx}: unknown action outcome {a_out}")
+
     elif outcome == "evidence_request":
         bad = [a for a in new_aftersales if a.type in ("refund", "return", "reship", "exchange")]
         if bad:

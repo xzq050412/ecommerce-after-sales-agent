@@ -1,30 +1,44 @@
-"""Multi-agent orchestration: LLM Supervisor routes each ticket to a specialized worker.
+"""Multi-agent orchestration: LLM Supervisor decomposes & routes, specialized Workers execute.
 
-- Supervisor: one short classification call -> route (refund / logistics /
-  price_protection / exchange / faq / general)
-- Worker: ReActAgent with a role-specific system prompt and a restricted tool set
-  (context isolation: each worker only sees its own tool schemas, no supervisor or
-  sibling history); all self-correction layers from AgentConfig still apply.
+- Supervisor: one short small-model call -> 1..4 subtasks
+  `{"subtasks": [{"route", "order_id", "request"}], "reason": ...}`
+  (old single-route JSON `{"route": ...}` is still accepted)
+- Single intent: exactly the previous behavior — one Worker runs on the original
+  conversation (history included), so all existing evals are unaffected.
+- Multi intent (composite ticket): each subtask is rewritten by the Supervisor into a
+  self-contained request and dispatched to its specialist Worker with isolated
+  context (no shared history, only its own tool subset). Workers on distinct orders
+  run in PARALLEL (ThreadPoolExecutor); subtasks sharing an order run sequentially
+  to avoid write races. Final answers are merged back into one reply.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Any
 
 from as_agent.agent.react_agent import RAG_SYSTEM_PROMPT, AgentConfig, ReActAgent
 from as_agent.agent.tools import FilteredRegistry
+from as_agent.trace.tracer import TraceRecorder
 
-PROMPT_VERSION = "multi-v2"
+PROMPT_VERSION = "multi-v3"
+MAX_SUBTASKS = 4
 
-SUPERVISOR_PROMPT = """你是售后工单分诊 Supervisor。根据用户与客服的完整对话，判断工单应交给哪类专家处理。
-只输出 JSON：{"route": "...", "reason": "..."}
-可选 route：
+SUPERVISOR_PROMPT = """你是售后工单分诊与任务拆解 Supervisor。阅读用户与客服的完整对话，把待办拆成 1 到 4 个独立子任务：
+- 只有一个诉求时只输出 1 个子任务；
+- 一条消息或一段对话里同时包含多个独立诉求或多个订单（例如“订单 A 换货、订单 B 申请价保”）时，拆成多个子任务，每个子任务一个 route，并从原文提取 order_id；
+- 每个 request 必须自包含：写清该子任务的完整诉求；如果用户已明确确认办理（如“确认，直接办理”），必须在 request 中保留“用户已确认，直接办理”；
+- 纯政策咨询/商品规则咨询即使没有订单号也要单独作为一个子任务（route=faq）。
+只输出 JSON：{"subtasks": [{"route": "...", "order_id": "ORD-xxxx 或 null", "request": "..."}], "reason": "..."}
+route 可选值：
 - refund：退货退款、七天无理由、质量问题退货（含无凭证/超时）、运费承担、重复申请、部分退款、大额退款
 - logistics：未发货催发、揽收超时、在途停滞、丢件、派送失败、物流显示已签收但未收到
 - price_protection：价保、降价补差价、价保周期、已价保再次申请
 - exchange：换货、补发、少件、破损、错发
-- faq：纯政策/商品规则咨询、商品属性问答（不涉及具体订单的写操作），以及发票、超范围请求等
+- faq：政策/商品规则咨询、商品属性问答（不涉及具体订单的写操作），以及发票、超范围请求等
 - general：其他或无法判断
 只输出 JSON，不要输出解释或多余文字。"""
 
@@ -59,10 +73,46 @@ ROUTE_TOOLS: dict[str, set[str]] = {
 }
 
 
+def _parse_plan(text: str) -> list[dict]:
+    """Parse the Supervisor output into a list of subtasks (never empty)."""
+    data: Any = None
+    match = re.search(r"\{.*\}", text or "", re.S)
+    if match:
+        try:
+            data = json.loads(match.group(0))
+        except (json.JSONDecodeError, ValueError):
+            data = None
+    if isinstance(data, dict):
+        subtasks: list[dict] = []
+        raw = data.get("subtasks")
+        if isinstance(raw, list):
+            for item in raw[:MAX_SUBTASKS]:
+                if not isinstance(item, dict):
+                    continue
+                route = str(item.get("route") or "").strip()
+                if route not in ROLES:
+                    route = "general"
+                request = str(item.get("request") or "").strip()
+                order_id = item.get("order_id")
+                order_id = str(order_id).strip() if isinstance(order_id, str) and order_id.strip() and order_id.strip().lower() != "null" else None
+                if not order_id and request:
+                    mm = re.search(r"ORD-\d+", request)
+                    order_id = mm.group(0) if mm else None
+                subtasks.append({"route": route, "order_id": order_id, "request": request})
+        if not subtasks and isinstance(data.get("route"), str):
+            route = data["route"] if data["route"] in ROLES else "general"
+            subtasks = [{"route": route, "order_id": None, "request": ""}]
+        if subtasks:
+            return subtasks
+    # backward-compatible regex fallback (old single-route format)
+    mm2 = re.search(r'"route"\s*:\s*"([a-z_]+)"', text or "")
+    route = mm2.group(1) if mm2 and mm2.group(1) in ROLES else "general"
+    return [{"route": route, "order_id": None, "request": ""}]
+
+
 def _parse_route(text: str) -> str:
-    match = re.search(r'"route"\s*:\s*"([a-z_]+)"', text or "")
-    route = match.group(1) if match else "general"
-    return route if route in ROLES else "general"
+    """Backward-compatible helper: first subtask's route."""
+    return _parse_plan(text)[0]["route"]
 
 
 class MultiAgentOrchestrator:
@@ -87,38 +137,164 @@ class MultiAgentOrchestrator:
         ]
         small_chat = getattr(self.llm, "small_chat", None)
         if callable(small_chat):
-            response = small_chat(messages, max_tokens=120)  # cheap router model (fallback: main model)
+            response = small_chat(messages, max_tokens=260)  # cheap router model (fallback: main model)
         else:
-            response = self.llm.chat(messages, tools=None, max_tokens=120)
-        return _parse_route(response.content), response
+            response = self.llm.chat(messages, tools=None, max_tokens=260)
+        return _parse_plan(response.content), response
 
-    def run_case(self, case: dict, tracer=None) -> dict:
-        started = time.perf_counter()
-        try:
-            route, sup_resp = self.classify(case)
-        except Exception:
-            route, sup_resp = "general", None
-        if tracer and sup_resp is not None:
-            tracer.add_llm_step(0, sup_resp, -1)  # turn -1 = supervisor classification
-
+    def _new_worker(self, route: str) -> ReActAgent:
         allowed = ROUTE_TOOLS.get(route)
-        worker = ReActAgent(
+        return ReActAgent(
             self.llm,
             FilteredRegistry(self.registry, allowed),
             config=self.config,
             system_prompt=ROLES[route] + "\n\n" + RAG_SYSTEM_PROMPT,
             prompt_version=f"multi-{route}",
         )
-        run = worker.run_case(case, tracer=tracer)
 
+    def _run_subtask(self, idx: int, sub: dict, case: dict, with_tracer: bool):
+        route = sub["route"]
+        request = (sub.get("request") or "").strip() or "\n".join(case["turns"])
+        order_id = sub.get("order_id")
+        if order_id and order_id not in request:
+            request = f"{request}（订单 {order_id}）"
+        worker_case = {
+            "id": f"{case.get('id') or 'ui'}#sub{idx}",
+            "turns": [request],
+            "order_id": order_id,
+            "user_id": case.get("user_id"),
+            "history": [],  # context isolation: subtask request must be self-contained
+            "expected": {},
+        }
+        model_name = getattr(getattr(self, "llm", None), "model", None) or "unknown"
+        sub_tracer = (
+            TraceRecorder(
+                run_id=str(case.get("id") or "ui"),
+                case_id=worker_case["id"],
+                model=model_name,
+                prompt_version=PROMPT_VERSION,
+            )
+            if with_tracer
+            else None
+        )
+        try:
+            run = self._new_worker(route).run_case(worker_case, tracer=sub_tracer)
+        except Exception as exc:  # one failing worker must not kill the whole composite ticket
+            run = {
+                "final_answers": [f"子任务处理失败：{type(exc).__name__}: {exc}"],
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                "latency_ms": 0, "llm_calls": 0, "steps": 0, "tool_calls": [], "tool_errors": 1,
+                "prompt_version": PROMPT_VERSION, "budget_exhausted": False, "recovered_tool_calls": 0,
+                "verifier_triggered": 0, "verifier_codes": [], "experience_hits": 0, "experiences_recorded": 0,
+                "memory_used": False, "memory_written": 0, "context_chars_saved": 0,
+            }
+        return idx, sub, run, sub_tracer
+
+    def run_case(self, case: dict, tracer=None) -> dict:
+        started = time.perf_counter()
+        try:
+            plan, sup_resp = self.classify(case)
+        except Exception:
+            plan, sup_resp = [{"route": "general", "order_id": None, "request": ""}], None
+        if tracer and sup_resp is not None:
+            tracer.add_llm_step(0, sup_resp, -1)  # turn -1 = supervisor classification
+
+        # ---------------- single intent: unchanged fast path ----------------
+        if len(plan) <= 1:
+            route = plan[0]["route"]
+            run = self._new_worker(route).run_case(case, tracer=tracer)
+            if sup_resp is not None:
+                run["usage"]["prompt_tokens"] += sup_resp.usage.prompt_tokens
+                run["usage"]["completion_tokens"] += sup_resp.usage.completion_tokens
+                run["usage"]["total_tokens"] += sup_resp.usage.total_tokens
+                run["llm_calls"] += 1
+                run["steps"] += 1
+            run["latency_ms"] = int((time.perf_counter() - started) * 1000)
+            run["prompt_version"] = PROMPT_VERSION
+            run["route"] = route
+            run["allowed_tools"] = sorted(ROUTE_TOOLS[route]) if ROUTE_TOOLS.get(route) else "all"
+            run["subtasks"] = [{"index": 1, "route": route, "order_id": plan[0].get("order_id")}]
+            return run
+
+        # ---------------- composite ticket: decompose & dispatch ----------------
+        order_ids = [sub.get("order_id") for sub in plan]
+        # parallel only when every subtask targets a distinct order (avoids same-order/DB write races)
+        parallel = all(order_ids) and len(set(order_ids)) == len(order_ids)
+
+        results: list[Any] = [None] * len(plan)
+        if parallel:
+            with ThreadPoolExecutor(max_workers=min(len(plan), 4)) as pool:
+                future_map = {
+                    pool.submit(self._run_subtask, idx, sub, case, tracer is not None): idx
+                    for idx, sub in enumerate(plan)
+                }
+                for future in as_completed(future_map):
+                    results[future_map[future]] = future.result()
+        else:
+            for idx, sub in enumerate(plan):
+                results[idx] = self._run_subtask(idx, sub, case, tracer is not None)
+
+        usage_total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        llm_calls = 1 if sup_resp is not None else 0
+        steps_total = 1 if sup_resp is not None else 0
         if sup_resp is not None:
-            run["usage"]["prompt_tokens"] += sup_resp.usage.prompt_tokens
-            run["usage"]["completion_tokens"] += sup_resp.usage.completion_tokens
-            run["usage"]["total_tokens"] += sup_resp.usage.total_tokens
-            run["llm_calls"] += 1
-            run["steps"] += 1
-        run["latency_ms"] = int((time.perf_counter() - started) * 1000)
-        run["prompt_version"] = PROMPT_VERSION
-        run["route"] = route
-        run["allowed_tools"] = sorted(allowed) if allowed else "all"
-        return run
+            usage_total["prompt_tokens"] += sup_resp.usage.prompt_tokens
+            usage_total["completion_tokens"] += sup_resp.usage.completion_tokens
+            usage_total["total_tokens"] += sup_resp.usage.total_tokens
+
+        merged: dict = {
+            "final_answers": [], "usage": usage_total, "latency_ms": 0, "llm_calls": llm_calls,
+            "steps": steps_total, "tool_calls": [], "tool_errors": 0, "prompt_version": PROMPT_VERSION,
+            "budget_exhausted": False, "recovered_tool_calls": 0, "verifier_triggered": 0,
+            "verifier_codes": [], "experience_hits": 0, "experiences_recorded": 0, "memory_used": False,
+            "memory_written": 0, "context_chars_saved": 0,
+        }
+        answer_parts: list[str] = []
+        subtasks_info: list[dict] = []
+        for idx, sub, run, sub_tracer in results:
+            for k in usage_total:
+                usage_total[k] += int((run.get("usage") or {}).get(k, 0))
+            merged["llm_calls"] += int(run.get("llm_calls", 0))
+            merged["steps"] += int(run.get("steps", 0))
+            merged["tool_calls"].extend(run.get("tool_calls") or [])
+            merged["tool_errors"] += int(run.get("tool_errors", 0))
+            merged["recovered_tool_calls"] += int(run.get("recovered_tool_calls", 0))
+            merged["verifier_triggered"] += int(run.get("verifier_triggered", 0))
+            merged["verifier_codes"].extend(run.get("verifier_codes") or [])
+            merged["experience_hits"] += int(run.get("experience_hits", 0))
+            merged["experiences_recorded"] += int(run.get("experiences_recorded", 0))
+            merged["memory_used"] = merged["memory_used"] or bool(run.get("memory_used"))
+            merged["memory_written"] += int(run.get("memory_written", 0))
+            merged["context_chars_saved"] += int(run.get("context_chars_saved", 0))
+            merged["budget_exhausted"] = merged["budget_exhausted"] or bool(run.get("budget_exhausted"))
+            answer = "\n".join(run.get("final_answers") or [])
+            answer_parts.append(f"【子任务 {idx + 1} · {sub['route']} · 订单 {sub.get('order_id') or '-'}】\n{answer}")
+            subtasks_info.append(
+                {
+                    "index": idx + 1,
+                    "route": sub["route"],
+                    "order_id": sub.get("order_id"),
+                    "answer": answer,
+                    "llm_calls": int(run.get("llm_calls", 0)),
+                    "usage": run.get("usage") or {},
+                    "tool_calls": [tc.get("name") for tc in (run.get("tool_calls") or [])],
+                }
+            )
+            if tracer and sub_tracer is not None:
+                for stp in sub_tracer.data.get("steps", []):
+                    annotated = dict(stp)
+                    annotated["subtask"] = idx + 1
+                    annotated["route"] = sub["route"]
+                    tracer.data["steps"].append(annotated)
+                tracer.data["tool_errors"] = int(tracer.data.get("tool_errors", 0)) + int(sub_tracer.data.get("tool_errors", 0))
+
+        combined_answer = "\n\n".join(answer_parts)
+        merged["final_answers"] = [combined_answer]
+        merged["latency_ms"] = int((time.perf_counter() - started) * 1000)
+        merged["route"] = "composite:" + "+".join(sub["route"] for _, sub, _, _ in results)
+        merged["subtasks"] = subtasks_info
+        merged["parallel"] = parallel
+        merged["allowed_tools"] = "per-subtask"
+        if tracer:
+            tracer.finish(final_answers=[combined_answer], usage=usage_total)
+        return merged

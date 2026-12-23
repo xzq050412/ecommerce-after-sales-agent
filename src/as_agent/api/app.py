@@ -78,6 +78,7 @@ class ChatResponse(BaseModel):
     context_chars_saved: int = 0
     new_aftersales: list[AftersaleOut]
     steps: list[dict]
+    subtasks: list[dict] = Field(default_factory=list)
 
 
 class ChatMessageOut(ChatResponse):
@@ -147,7 +148,7 @@ def create_app(
             "embedding_model": settings.embedding_model,
             "rerank_model": settings.rerank_model,
             "prompt_version": getattr(agent, "prompt_version", "unknown") if agent is not None else "lazy-init",
-            "default_prompt_version": f"multi-v2/{RAG_PROMPT_VERSION}",
+            "default_prompt_version": f"multi-v3/{RAG_PROMPT_VERSION}",
         }
 
     @app.post("/api/chat", response_model=ChatResponse)
@@ -205,6 +206,7 @@ def create_app(
             context_chars_saved=int(run.get("context_chars_saved") or 0),
             new_aftersales=new_aftersales,
             steps=list(tracer.data.get("steps") or []),
+            subtasks=list(run.get("subtasks") or []),
         )
         save_trace({"trace_id": trace_id, "created_at": datetime.now().isoformat(timespec="seconds"), **response.model_dump()})
         return response

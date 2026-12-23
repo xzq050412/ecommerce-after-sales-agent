@@ -206,7 +206,7 @@ def test_multi_agent_supervisor_routes_to_specialized_worker(fresh_db):
     orch = MultiAgentOrchestrator(llm, registry, config=AgentConfig(use_verifier=True, use_fault_retry=True))
     run = orch.run_case({"id": "MA-1", "order_id": order.id, "user_id": order.user_id, "turns": ["订单降价了，申请价保"], "expected": {}})
     assert run["route"] == "price_protection"
-    assert run["prompt_version"] == "multi-v2"
+    assert run["prompt_version"] == "multi-v3"
     assert run["final_answers"][-1].startswith("已为您完成价保")
     # supervisor call + worker calls counted in usage
     assert run["llm_calls"] == 4
