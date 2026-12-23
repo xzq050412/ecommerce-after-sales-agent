@@ -27,6 +27,7 @@ from as_agent.agent.react_agent import AgentConfig, ReActAgent  # noqa: E402
 from as_agent.agent.tools import FaultInjectingRegistry, ToolRegistry  # noqa: E402
 from as_agent.config import get_settings  # noqa: E402
 from as_agent.db import base as db_base  # noqa: E402
+from as_agent.eval.judge import LLMJudge  # noqa: E402
 from as_agent.eval.runner import load_cases, run_eval  # noqa: E402
 from as_agent.llm.client import LLMClient  # noqa: E402
 
@@ -48,6 +49,7 @@ def main() -> None:
     parser.add_argument("--memory", action="store_true", help="enable long-term memory (episodic + semantic)")
     parser.add_argument("--context-opt", action="store_true", help="enable tool-result compression and history trimming")
     parser.add_argument("--multi-agent", action="store_true", help="use supervisor + specialized worker agents")
+    parser.add_argument("--llm-judge", action="store_true", help="add LLM-as-judge soft scores (1-5) per case")
     args = parser.parse_args()
 
     splits = ["dev", "test"] if args.split == "all" else [args.split]
@@ -91,6 +93,7 @@ def main() -> None:
     else:
         agent = ReActAgent(llm, registry, config=cfg)
     trace_path = ROOT / "traces" / f"{run_name}.jsonl"
+    judge = LLMJudge(LLMClient()) if args.llm_judge else None
 
     outcome = run_eval(
         cases=cases,
@@ -100,18 +103,22 @@ def main() -> None:
         trace_path=trace_path,
         run_id=run_name,
         limit=args.limit,
+        judge=judge,
     )
     metrics = outcome["metrics"]
-    summary = {
-        k: metrics[k]
-        for k in (
-            "run_id", "model", "prompt_version", "cases", "task_success_rate", "one_shot_resolution_rate",
-            "key_action_amount_accuracy", "handoff_rate", "avg_tokens_per_case", "avg_llm_calls",
-            "p50_latency_ms", "p95_latency_ms", "tool_errors", "citation_accuracy",
-            "fault_recovery_rate", "recovered_tool_calls", "verifier_triggers",
-            "context_chars_saved", "memory_writes",
+    summary_keys = (
+        "run_id", "model", "prompt_version", "cases", "task_success_rate", "one_shot_resolution_rate",
+        "key_action_amount_accuracy", "handoff_rate", "avg_tokens_per_case", "avg_llm_calls",
+        "p50_latency_ms", "p95_latency_ms", "tool_errors", "citation_accuracy",
+        "fault_recovery_rate", "recovered_tool_calls", "verifier_triggers",
+        "context_chars_saved", "memory_writes",
+    )
+    if args.llm_judge:
+        summary_keys += (
+            "judge_cases", "judge_errors", "judge_overall_avg", "judge_faithfulness_avg",
+            "judge_helpfulness_avg", "judge_tone_safety_avg", "judge_below_4_cases", "judge_tokens",
         )
-    }
+    summary = {k: metrics.get(k) for k in summary_keys}
     print("\n=== SUMMARY ===")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     print(f"report: {out_dir / 'report.md'}")

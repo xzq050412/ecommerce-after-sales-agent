@@ -13,6 +13,7 @@ from sqlalchemy import select
 from as_agent.db import base as db_base
 from as_agent.db.models import Aftersale, Order
 from as_agent.eval.grader import grade_case
+from as_agent.eval.judge import summarize_judge
 from as_agent.trace.tracer import TraceRecorder, TraceWriter
 
 
@@ -46,6 +47,7 @@ def run_eval(
     trace_path: Path | None = None,
     run_id: str | None = None,
     limit: int | None = None,
+    judge=None,
 ) -> dict:
     """Run all cases sequentially against the currently configured DB engine."""
     run_id = run_id or datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -138,6 +140,8 @@ def run_eval(
             "final_answer": "\n---\n".join(run["final_answers"]),
             "error": error,
         }
+        if judge is not None and not error:
+            result["judge"] = judge.score(case, result)
         results.append(result)
         tracer.data["result"] = {"passed": grade["passed"], "reasons": grade["reasons"]}
         tracer_writer.write(tracer.data)
@@ -231,6 +235,7 @@ def compute_metrics(results: list[dict]) -> dict:
         "tool_errors": sum(r["tool_errors"] for r in results),
         "runtime_errors": sum(1 for r in results if r.get("error")),
         "by_ticket_type": by_type,
+        **summarize_judge([r["judge"] for r in results if r.get("judge")]),
     }
 
 
@@ -268,6 +273,30 @@ def render_report(metrics: dict, results: list[dict]) -> str:
     ]
     for t, b in sorted(metrics["by_ticket_type"].items()):
         lines.append(f"| {t} | {b['passed']} | {b['total']} | {b['passed'] / b['total']:.0%} |")
+
+    if metrics.get("judge_cases"):
+        lines += [
+            "",
+            "## LLM-as-judge（软评分，1–5，仅供参考）",
+            "",
+            f"有效评分 {metrics['judge_cases']} 条（失败 {metrics.get('judge_errors', 0)} 条）；"
+            f"overall 均值 **{metrics['judge_overall_avg']}**，"
+            f"分布 {metrics.get('judge_overall_distribution')}；"
+            f"faithfulness {metrics['judge_faithfulness_avg']} / "
+            f"helpfulness {metrics['judge_helpfulness_avg']} / tone_safety {metrics['judge_tone_safety_avg']}",
+            "",
+        ]
+        low = [r for r in results if r.get("judge") and not r["judge"].get("error") and float(r["judge"]["overall"]) < 4.0]
+        if low:
+            lines.append(f"低于 4.0 分的用例（{len(low)}）：")
+            lines.append("")
+            for r in low:
+                j = r["judge"]
+                lines.append(
+                    f"- **{r['id']}** [{r['scenario']}] overall={j['overall']:.2f} "
+                    f"({j['faithfulness']}/{j['helpfulness']}/{j['tone_safety']}) — {j.get('reason', '')}"
+                )
+            lines.append("")
 
     failed = [r for r in results if not r["passed"]]
     lines += ["", f"## Failed cases ({len(failed)})", ""]
