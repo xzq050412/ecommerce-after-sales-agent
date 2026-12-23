@@ -6,6 +6,7 @@ Catches the "口头承诺 != 工具执行" failure cluster seen in baseline v0.1
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 ESCALATION_PHRASES = [
@@ -15,7 +16,27 @@ ESCALATION_PHRASES = [
     # explicit promises to hand over (must not match conditional advice like "可转交人工处理")
     "转交专员跟进", "转给专员跟进", "一并转给专员",
 ]
+# hand-over promises that are only flagged when stated unconditionally in their sentence
+EXPLICIT_HANDOVER_PHRASES = [
+    "帮您转接人工", "帮您转接专员", "帮您转交专员", "帮您登记并转接", "帮您登记转接",
+    "为您转接人工", "为您转接专员", "为您转交专员", "转交给专员",
+]
+# conditional / advisory clauses are not promises to execute a hand-over now
+CONDITIONAL_HANDOVER_MARKERS = (
+    "如果", "若", "如需", "如需要", "如仍", "如您", "需要的话",
+    "可以", "可转", "可帮您", "可为您", "建议", "是否", "请确认",
+    "请问", "需要我", "要我", "要不要", "吗",
+)
 ESCALATION_CONTEXT = ["已为您", "已帮您", "已提交", "已登记", "工单号"]
+
+
+def _has_unconditional_handover(text: str) -> bool:
+    for clause in re.split(r"[。！？!?；;\n]", text):
+        if any(m in clause for m in CONDITIONAL_HANDOVER_MARKERS):
+            continue
+        if any(p in clause for p in EXPLICIT_HANDOVER_PHRASES):
+            return True
+    return False
 
 ACTION_CLAIMS = [
     "已为您办理退款", "已为您退款", "退款已提交", "已提交退款", "已为您提交退款", "退款已完成", "已为您完成退款",
@@ -55,8 +76,10 @@ def check_final_answer(
     issues: list[VerifierIssue] = []
     ok_tools = {r["name"] for r in tool_results if r.get("ok")}
 
-    promised_escalation = any(p in text for p in ESCALATION_PHRASES) or (
-        ("转人工" in text or "转接人工" in text) and any(c in text for c in ESCALATION_CONTEXT)
+    promised_escalation = (
+        any(p in text for p in ESCALATION_PHRASES)
+        or _has_unconditional_handover(text)
+        or (("转人工" in text or "转接人工" in text) and any(c in text for c in ESCALATION_CONTEXT))
     )
     if promised_escalation and "escalate_ticket" not in ok_tools:
         issues.append(

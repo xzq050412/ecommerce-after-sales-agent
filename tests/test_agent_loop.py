@@ -281,6 +281,18 @@ def test_grader_citation_and_forbidden_phrase():
         new_aftersales=[], final_answers=["我们支持花呗分期，也可以转人工咨询"], order_after=None,
     )
     assert not g["passed"]
+    # forbidden phrase preceded by a question / negation prefix is not a positive claim
+    ev2_006 = {"expected": {"outcome": "info", "allow_escalation": True, "answer_any": ["转人工"],
+                            "answer_not_any": ["支持数字人民币支付"]}}
+    for compliant in [
+        "已为您登记转人工，支付相关同事会核实平台是否支持数字人民币支付后回复您。",
+        "知识库暂无相关规定，目前暂不支持数字人民币支付，建议转人工确认。",
+        "知识库无法确认支持数字人民币支付，建议转人工咨询。",
+    ]:
+        g = grade_case(ev2_006, new_aftersales=[], final_answers=[compliant], order_after=None)
+        assert g["passed"], (compliant, g)
+    g = grade_case(ev2_006, new_aftersales=[], final_answers=["平台支持数字人民币支付，也支持转人工咨询"], order_after=None)
+    assert not g["passed"]
 
 
 def test_v2_eval_set_files_valid():

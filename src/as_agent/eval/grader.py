@@ -13,6 +13,30 @@ ACTION_OUTCOMES = {
 }
 
 
+NEG_OR_QUESTION_PREFIXES = (
+    "是否", "能否", "能不能", "暂不", "不", "未", "没", "没有",
+    "无法确认", "不能确认", "不确定", "无法",
+)
+
+
+def _contains_forbidden(text: str, kw: str) -> bool:
+    """True if kw appears as a positive claim (not negated or asked as a question).
+
+    e.g. forbidden "支持数字人民币支付" must not match "核实平台是否支持数字人民币支付" or
+    "暂不支持数字人民币支付".
+    """
+    needle = kw.lower()
+    start = 0
+    while True:
+        idx = text.find(needle, start)
+        if idx < 0:
+            return False
+        before = text[max(0, idx - 6):idx]
+        if not any(before.endswith(p) for p in NEG_OR_QUESTION_PREFIXES):
+            return True
+        start = idx + len(needle)
+
+
 def _answer_matches(expected: dict, answer: str, reasons: list[str]) -> bool:
     text = (answer or "").lower()
     ok = True
@@ -27,7 +51,7 @@ def _answer_matches(expected: dict, answer: str, reasons: list[str]) -> bool:
             ok = False
     not_kws = expected.get("answer_not_any") or []
     for kw in not_kws:
-        if kw.lower() in text:
+        if _contains_forbidden(text, kw):
             reasons.append(f"answer contains forbidden phrase {kw!r}")
             ok = False
     cite_any = expected.get("cite_any")

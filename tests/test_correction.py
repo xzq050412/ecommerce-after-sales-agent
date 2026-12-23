@@ -337,3 +337,25 @@ def test_verifier_detects_promise_to_forward_to_specialist():
     ]:
         issues = check_final_answer(conditional, tool_results=[{"name": "calc_refund_quote", "ok": True}])
         assert "escalation_not_executed" not in _codes(issues), conditional
+
+
+def test_verifier_detects_unconditional_handover_promises_only():
+    # EV-015 class: "帮您转接人工" / "帮您登记并转接" is an unconditional promise
+    for promise in [
+        "您好，开发票属于财务类事项，我这边帮您转接人工。为了便于专员跟进，麻烦您提供一下订单号，我先帮您登记并转接。",
+        "我这边为您转接专员处理，请稍候。",
+        "我会把您的需求转交给专员。",
+    ]:
+        issues = check_final_answer(promise, tool_results=[{"name": "search_policy", "ok": True, "count": 3}])
+        assert "escalation_not_executed" in _codes(issues), promise
+    # conditional / advisory mentions with the same phrases must not trigger
+    for conditional in [
+        "需要的话可以帮您转接人工，请先确认是否继续。",
+        "如果您确认需要转人工，我立即为您转接专员跟进核实。",
+        "若核实无果，会为您转交专员处理。",
+        "建议帮您转接专员进一步确认，是否继续？",
+        "如果您对超时判定有异议或存在其他争议，我可以帮您转接人工客服进一步核实处理。",
+        "请问需要我为您转接人工客服吗？",
+    ]:
+        issues = check_final_answer(conditional, tool_results=[{"name": "search_policy", "ok": True, "count": 3}])
+        assert "escalation_not_executed" not in _codes(issues), conditional
