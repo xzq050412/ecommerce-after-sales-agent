@@ -1,6 +1,6 @@
 # Docker Compose 启动说明
 
-> 本机开发环境未安装 Docker，以下文件已编写但**未在本机实际构建运行验证**；首次在有 Docker 的机器上运行如遇问题，请按文末排查。无 Docker 时用 README 的「快速开始」本地流程即可。
+> 已在 Windows 11 + Docker Desktop 29.10.2（Linux 引擎 / Docker VMM，Compose v5.8.1）实测：`docker compose up --build -d` 构建成功，`api` 健康检查通过，`ui`（8501）可访问，容器内 `ui → api` 内网连通，`POST /api/chat` 返回 200。无 Docker 时用 README 的「快速开始」本地流程即可。
 
 ## 一键启动什么
 
@@ -19,14 +19,30 @@
 ## 前置：安装 Docker Desktop（Windows）
 
 1. 下载 Docker Desktop for Windows：https://www.docker.com/products/docker-desktop/
-2. 安装时勾选 **Use WSL 2 based engine**（需要 WSL2；若未安装，按提示或执行 `wsl --install` 后重启）
-3. 安装后重启电脑，打开 Docker Desktop，等左下角状态变为 **Engine running**
+2. 安装时可选 **Per-user installation (Recommended)** + **Docker VMM**（无需 WSL2/管理员权限）；若选 WSL 2 后端则需先 `wsl --install` 并重启
+3. 安装后打开 Docker Desktop，等左下角状态变为 **Engine running**
 4. 在 PowerShell 验证：
 
 ```powershell
 docker --version
 docker compose version
 ```
+
+### 国内网络：Docker Hub 拉不到基础镜像时
+
+若 `docker compose up --build` 报 `dialing registry-1.docker.io:443 ... timeout`，在 `C:\Users\<用户名>\.docker\daemon.json` 增加镜像加速并重启 Docker Desktop：
+
+```json
+{
+  "registry-mirrors": [
+    "https://docker.1ms.run",
+    "https://docker.m.daocloud.io",
+    "https://dockerproxy.net"
+  ]
+}
+```
+
+`docker info` 的 `Registry Mirrors` 出现上述地址即生效；`Dockerfile` 的 pip 源默认使用清华镜像（可用 `--build-arg PIP_INDEX_URL=https://pypi.org/simple` 覆盖）。
 
 ## 启动步骤
 
@@ -90,6 +106,8 @@ docker run --rm -p 8000:8000 --env-file .env -v "${PWD}/data:/app/data" ecommerc
 | 现象 | 原因与处理 |
 |---|---|
 | `docker: command not found` | Docker Desktop 没装或没启动；确认托盘图标 Engine running，重开终端 |
+| `dialing registry-1.docker.io ... timeout` | Docker Hub 被墙/超时；配置上面的 `registry-mirrors` 后重启 Docker Desktop |
+| `/api/chat` 返回 502 且日志 `no such table: memory_items` | 挂载的旧版 `data/after_sales.db` 缺新表；入口与 API 首次初始化已自动 `init_db()` 补表，重建镜像并重启即可 |
 | `env file .env not found` | 根目录缺 `.env`；`copy .env.example .env` 并填好 key |
 | 首次启动很久 | 拉镜像 + pip 安装依赖正常需要几分钟；`docker compose logs -f api` 看进度 |
 | API 日志 `/api/health` 一直 unhealthy | 看 `docker compose logs api`；常见是 `.env` 格式错误（key 含空格/引号）或 8000 端口被占用 |

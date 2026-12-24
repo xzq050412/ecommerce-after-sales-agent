@@ -7,10 +7,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Optional: override with --build-arg PIP_INDEX_URL=https://pypi.org/simple
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+
 # Install dependencies first for better layer caching
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install --no-cache-dir ".[ui]"
+RUN pip install --no-cache-dir -i "${PIP_INDEX_URL}" ".[ui]"
 
 COPY app ./app
 COPY scripts ./scripts

@@ -12,7 +12,7 @@
 - **Memory / 上下文优化 / Multi-Agent**：长期记忆（情景+语义、TTL、PII 脱敏）使跨会话记忆题 0/2 → 2/2；工具结果压缩 + 历史裁剪使 10 轮长会话 token 降约 25%、整体降 6.5%；Supervisor 路由 + 专家子 Agent 工具子集隔离，token 再降 15%（16,466 → 13,176/单）且一次解决率 100%
 - **多意图复合工单**：Supervisor（multi-v3）拆解 1–4 个子任务，不同订单的专家 Worker 用 `ThreadPoolExecutor` 并行、同订单顺序、上下文隔离（`history=[]`），合并分段答复；判分器支持 `composite` 按订单逐项校验；6 条探针（换货+价保、退款+丢件、两单退款、退款+咨询、价保+发票、三意图）6/6（平均 2.7 万 token/单，P50 7.1s），v3 dev 91/91、held-out 40/40
 - **RSI 闭环**：失败自动归因（11 类）→ 回归探针（11 条）before/after 验证 → 迭代修复；v1.2 最终 v3 dev 100%（91/91）、held-out v3 test 100%（40/40；累计运行 11 次、v1.2 内 8 次，如实说明），平均 ~14.3–14.6k token / 单，P50 随 API 波动约 5–13s
-- **演示与工程**：Streamlit 对话界面 + 执行轨迹（工具调用/检索/Verifier）面板 + 售后单面板，支持完整版/基线对比与 HTTP API 模式；FastAPI 接口（`/api/chat`、`/api/traces/{id}`、`/api/orders/{id}`、`/api/aftersales`，Pydantic + OpenAPI）；Supervisor 分诊走小模型（SiliconFlow Flash）；GitHub Actions CI（ruff + pytest）；提供 Dockerfile + docker-compose（api + ui 一键启动，开发机无 Docker 未本地实测）
+- **演示与工程**：Streamlit 对话界面 + 执行轨迹（工具调用/检索/Verifier）面板 + 售后单面板，支持完整版/基线对比与 HTTP API 模式；FastAPI 接口（`/api/chat`、`/api/traces/{id}`、`/api/orders/{id}`、`/api/aftersales`，Pydantic + OpenAPI）；Supervisor 分诊走小模型（SiliconFlow Flash）；GitHub Actions CI（ruff + pytest）；提供 Dockerfile + docker-compose（api + ui 一键启动，已在 Windows Docker Desktop 实测跑通）
 
 ## 面试高频追问与回答要点
 

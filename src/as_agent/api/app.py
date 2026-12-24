@@ -91,6 +91,8 @@ class ChatMessageOut(ChatResponse):
 
 
 def _default_agent() -> MultiAgentOrchestrator:
+    # create missing tables (e.g. memory_items/experiences added after an older DB was seeded)
+    db_base.init_db()
     cfg = AgentConfig(use_verifier=True, use_fault_retry=True, use_memory=True, use_context_opt=True)
     return MultiAgentOrchestrator(LLMClient(), ToolRegistry.from_mcp_servers(), config=cfg)
 

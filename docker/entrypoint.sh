@@ -28,6 +28,8 @@ PY
     else
       echo "[entrypoint] embeddings skipped (no EMBEDDING_API_KEY or SKIP_EMBEDDINGS=1); RAG falls back to BM25-only"
     fi
+    # create any tables added after an older seeded DB was produced
+    python -c "from as_agent.db.base import init_db; init_db()"
     ;;
 esac
 
