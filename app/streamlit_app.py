@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import os
 import shutil
+import sqlite3
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -18,6 +20,20 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import streamlit as st  # noqa: E402
 from sqlalchemy import select  # noqa: E402
+
+
+def _bridge_streamlit_secrets() -> None:
+    """On Streamlit Community Cloud secrets live in st.secrets; expose them as env vars."""
+    try:
+        items = list(st.secrets.items())
+    except Exception:
+        return
+    for key, value in items:
+        if isinstance(key, str) and key.isupper() and isinstance(value, (str, int, float)) and not os.environ.get(key):
+            os.environ[key] = str(value)
+
+
+_bridge_streamlit_secrets()
 
 from as_agent.agent.baseline import BaselineAgent  # noqa: E402
 from as_agent.agent.multi_agent import MultiAgentOrchestrator  # noqa: E402
@@ -34,11 +50,47 @@ DEMO_DB = ROOT / "data" / "demo.db"
 st.set_page_config(page_title="电商售后 Agent Demo", layout="wide")
 
 
+def _has_embeddings(path: Path) -> bool:
+    try:
+        con = sqlite3.connect(str(path))
+        try:
+            return con.execute("select count(*) from chunk_embeddings").fetchone()[0] > 0
+        finally:
+            con.close()
+    except Exception:
+        return False
+
+
+def _seed_if_missing() -> None:
+    from as_agent.seed.generator import seed_all
+
+    SEED_DB.parent.mkdir(parents=True, exist_ok=True)
+    db_base.configure_engine(f"sqlite:///{SEED_DB.as_posix()}")
+    db_base.init_db()
+    with db_base.session_scope() as session:
+        seed_all(session)
+
+
 def ensure_demo_db(reset: bool = False) -> None:
     if reset or not DEMO_DB.exists():
+        # cloud / fresh checkout: seed automatically instead of failing
         if not SEED_DB.exists():
-            st.error("找不到 data/after_sales.db，请先运行 python scripts/seed_data.py")
-            st.stop()
+            with st.spinner("首次启动：生成仿真数据（371 订单 / 87 篇政策）..."):
+                _seed_if_missing()
+        if (
+            os.environ.get("EMBEDDING_API_KEY")
+            and os.environ.get("SKIP_EMBEDDINGS", "0") != "1"
+            and not _has_embeddings(SEED_DB)
+        ):
+            with st.spinner("首次启动：构建政策向量索引（约几秒）..."):
+                try:
+                    subprocess.run(
+                        [sys.executable, str(ROOT / "scripts" / "build_embeddings.py")],
+                        cwd=str(ROOT), check=False, timeout=180,
+                    )
+                except Exception:
+                    pass  # retrieval still works with BM25 (+ rerank) if embedding fails
+        DEMO_DB.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SEED_DB, DEMO_DB)
     url = f"sqlite:///{DEMO_DB.as_posix()}"
     if db_base.database_url() != url or db_base._engine is None:
@@ -61,6 +113,20 @@ def find_order_by_tag(tag: str) -> str:
                 return o.id
     return ""
 
+
+# ---------------- optional access gate (public cloud deployments) ----------------
+ACCESS_CODE = os.environ.get("APP_ACCESS_CODE", "")
+if ACCESS_CODE and not st.session_state.get("_authed"):
+    st.title("电商售后智能体 Demo")
+    st.caption("演示站点已启用访问口令。")
+    _code = st.text_input("访问口令", type="password")
+    if st.button("进入"):
+        if _code == ACCESS_CODE:
+            st.session_state["_authed"] = True
+            st.rerun()
+        else:
+            st.error("口令错误，请向项目作者获取。")
+    st.stop()
 
 # ---------------- sidebar ----------------
 ensure_demo_db()

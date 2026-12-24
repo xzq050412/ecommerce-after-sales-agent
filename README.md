@@ -182,7 +182,7 @@ python -m as_agent.mcp_servers.kb_server
 - [路线图与提交规范](docs/roadmap.md)
 - 实测记录：[baseline_v0.1](docs/baseline_v0.1.md) · [rag_v0.2](docs/rag_v0.2.md) · [correction_v0.3](docs/correction_v0.3.md) · [week3_v0.4](docs/week3_v0.4.md) · [rsi_v0.5](docs/rsi_v0.5.md)
 - [评测集说明](evals/README.md)（v1 / v2 / v3 / regression_v1 / multi_intent_v1）
-- [v1.1 增量说明](docs/changelog_v1.1.md) · [v1.2 增量说明](docs/changelog_v1.2.md) · [LLM-as-judge 软评分](docs/llm_judge.md) · [Docker 启动说明](docs/docker.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
+- [v1.1 增量说明](docs/changelog_v1.1.md) · [v1.2 增量说明](docs/changelog_v1.2.md) · [LLM-as-judge 软评分](docs/llm_judge.md) · [Docker 启动说明](docs/docker.md) · [部署成公网网址](docs/deploy_streamlit_cloud.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
 
 ## 说明
 

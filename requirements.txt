@@ -1,0 +1,3 @@
+# Used by Streamlit Community Cloud (and other PaaS that install requirements.txt).
+# Installs the package itself plus the UI extra; training/eval-only extras are not needed.
+-e .[ui]
