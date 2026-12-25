@@ -201,3 +201,21 @@ class MemoryItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class MemoryVector(Base):
+    """Vector layer of long-term memory: embedded historical dialogue snippets."""
+
+    __tablename__ = "memory_vectors"
+    __table_args__ = (UniqueConstraint("user_id", "kind", "key", name="uq_memory_vector_user_kind_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(16), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="dialogue")  # dialogue
+    key: Mapped[str] = mapped_column(String(96))
+    content: Mapped[str] = mapped_column(String(1024))
+    dim: Mapped[int] = mapped_column(Integer)
+    vector: Mapped[bytes] = mapped_column(LargeBinary)  # float32 little-endian
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

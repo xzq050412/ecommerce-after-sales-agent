@@ -45,6 +45,7 @@
 - **v1.2.1 补丁**（LLM-as-judge 软评分）：三维度 1–5 分评委（忠实度/帮助性/语气与安全，不看规则判分结果），`run_eval.py --llm-judge` / `scripts/run_llm_judge.py` 离线打分；dev 4.87、test 4.81；30 条重跑一致性；详见 `docs/llm_judge.md`
 - **Docker 化**：`Dockerfile` + `docker-compose.yml`（api + ui，首次启动自动 seed/向量/补建新表），`docs/docker.md`；已在 Windows Docker Desktop 实测构建运行通过（api 健康、ui 8501、内网连通、`/api/chat` 200）
 - **公网部署准备**：`app/streamlit_app.py` 支持 Streamlit Secrets、首次启动自动 seed/建向量、可选 `APP_ACCESS_CODE` 访问口令；根目录 `requirements.txt`；步骤见 `docs/deploy_streamlit_cloud.md`（需用户自己的 Streamlit Cloud 账号完成最后一步）
+- **分层长期记忆**：结构化层增加用户偏好规则抽取/覆盖（称呼/语气/物流）；新增 `memory_vectors` 向量层（bge-m3 对话片段语义召回，阈值 0.45、top 2、TTL 30 天、无 key 降级）；真实链路冒烟见 `docs/memory_hybrid.md`，单测 116 个
 
 ### 优先级（时间不够时从后往前砍）
 

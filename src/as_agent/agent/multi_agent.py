@@ -188,7 +188,8 @@ class MultiAgentOrchestrator:
                 "latency_ms": 0, "llm_calls": 0, "steps": 0, "tool_calls": [], "tool_errors": 1,
                 "prompt_version": PROMPT_VERSION, "budget_exhausted": False, "recovered_tool_calls": 0,
                 "verifier_triggered": 0, "verifier_codes": [], "experience_hits": 0, "experiences_recorded": 0,
-                "memory_used": False, "memory_written": 0, "context_chars_saved": 0,
+                "memory_used": False, "memory_written": 0, "vector_memory_used": False,
+                "vector_memory_written": 0, "context_chars_saved": 0,
             }
         return idx, sub, run, sub_tracer
 
@@ -249,7 +250,7 @@ class MultiAgentOrchestrator:
             "steps": steps_total, "tool_calls": [], "tool_errors": 0, "prompt_version": PROMPT_VERSION,
             "budget_exhausted": False, "recovered_tool_calls": 0, "verifier_triggered": 0,
             "verifier_codes": [], "experience_hits": 0, "experiences_recorded": 0, "memory_used": False,
-            "memory_written": 0, "context_chars_saved": 0,
+            "memory_written": 0, "vector_memory_used": False, "vector_memory_written": 0, "context_chars_saved": 0,
         }
         answer_parts: list[str] = []
         subtasks_info: list[dict] = []
@@ -267,6 +268,8 @@ class MultiAgentOrchestrator:
             merged["experiences_recorded"] += int(run.get("experiences_recorded", 0))
             merged["memory_used"] = merged["memory_used"] or bool(run.get("memory_used"))
             merged["memory_written"] += int(run.get("memory_written", 0))
+            merged["vector_memory_used"] = merged["vector_memory_used"] or bool(run.get("vector_memory_used"))
+            merged["vector_memory_written"] += int(run.get("vector_memory_written", 0))
             merged["context_chars_saved"] += int(run.get("context_chars_saved", 0))
             merged["budget_exhausted"] = merged["budget_exhausted"] or bool(run.get("budget_exhausted"))
             answer = "\n".join(run.get("final_answers") or [])

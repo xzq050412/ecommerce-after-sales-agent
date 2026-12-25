@@ -15,6 +15,12 @@ from as_agent.db.models import Order  # noqa: E402
 from as_agent.seed.generator import seed_all  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _disable_vector_memory_by_default(monkeypatch):
+    """Keep tests offline: vector-memory tests explicitly re-enable it with a fake embedder."""
+    monkeypatch.setenv("DISABLE_VECTOR_MEMORY", "1")
+
+
 @pytest.fixture(scope="session")
 def seeded_db(tmp_path_factory):
     """Seed a throwaway SQLite database once and point the app's engine at it."""

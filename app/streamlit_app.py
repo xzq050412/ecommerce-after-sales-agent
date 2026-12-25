@@ -347,7 +347,11 @@ with right:
         if run.get("memory_used"):
             extra.append("已加载长期记忆")
         if run.get("memory_written"):
-            extra.append(f"写入记忆 {run['memory_written']} 条")
+            extra.append(f"写入结构化记忆 {run['memory_written']} 条")
+        if run.get("vector_memory_used"):
+            extra.append("已语义召回历史对话")
+        if run.get("vector_memory_written"):
+            extra.append(f"写入向量记忆 {run['vector_memory_written']} 条")
         if run.get("context_chars_saved"):
             extra.append(f"上下文压缩 {run['context_chars_saved']} 字符")
         if extra:

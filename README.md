@@ -21,7 +21,7 @@
 | 上下文优化 | token 预算配额、工具结果压缩、历史摘要、结构化状态、前缀缓存 |
 | RAG | 政策文档混合检索（BM25 + 向量）+ rerank + 强制引用 + 无依据拒答 |
 | MCP | 3 个 MCP Server：`order-mcp`（只读）、`aftersale-mcp`（写 + 幂等 + 审计）、`kb-mcp` |
-| Memory | 用户画像/偏好、历史工单、写入-合并-遗忘策略、PII 脱敏 |
+| Memory | 分层长期记忆：结构化层（历史工单摘要 + 偏好自动抽取/冲突覆盖/TTL/PII 脱敏）+ 向量层（历史对话片段语义召回），跨会话注入 system prompt |
 
 **红线**：金额由确定性规则引擎计算，LLM 只负责选规则与解释；写操作必须用户确认 + 幂等 + 审计。
 
@@ -182,7 +182,7 @@ python -m as_agent.mcp_servers.kb_server
 - [路线图与提交规范](docs/roadmap.md)
 - 实测记录：[baseline_v0.1](docs/baseline_v0.1.md) · [rag_v0.2](docs/rag_v0.2.md) · [correction_v0.3](docs/correction_v0.3.md) · [week3_v0.4](docs/week3_v0.4.md) · [rsi_v0.5](docs/rsi_v0.5.md)
 - [评测集说明](evals/README.md)（v1 / v2 / v3 / regression_v1 / multi_intent_v1）
-- [v1.1 增量说明](docs/changelog_v1.1.md) · [v1.2 增量说明](docs/changelog_v1.2.md) · [LLM-as-judge 软评分](docs/llm_judge.md) · [Docker 启动说明](docs/docker.md) · [部署成公网网址](docs/deploy_streamlit_cloud.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
+- [v1.1 增量说明](docs/changelog_v1.1.md) · [v1.2 增量说明](docs/changelog_v1.2.md) · [LLM-as-judge 软评分](docs/llm_judge.md) · [分层长期记忆](docs/memory_hybrid.md) · [Docker 启动说明](docs/docker.md) · [部署成公网网址](docs/deploy_streamlit_cloud.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
 
 ## 说明
 

@@ -24,7 +24,9 @@ from as_agent.agent.verifier import READ_ONLY_TOOLS, check_final_answer
 from as_agent.context.manager import compress_tool_result, trim_history
 from as_agent.domain.clock import sim_now
 from as_agent.memory import experience as exp_store
+from as_agent.memory import preferences as preference_store
 from as_agent.memory import store as memory_store
+from as_agent.memory import vector_store
 from as_agent.trace.tracer import TraceRecorder
 
 PROMPT_VERSION = "rag-v3"
@@ -135,7 +137,9 @@ class ReActAgent:
         cfg = self.config
         tools = self.registry.openai_tools()
         user_id = case.get("user_id")
-        memory_context = memory_store.build_memory_context(user_id) if (cfg.use_memory and user_id) else ""
+        memory_enabled = bool(cfg.use_memory and user_id)
+        memory_context = memory_store.build_memory_context(user_id) if memory_enabled else ""
+        memory_used = bool(memory_context)
         system_content = self.system_prompt + ("\n\n" + memory_context if memory_context else "")
         messages: list[dict] = [{"role": "system", "content": system_content}]
         # conversation history from earlier turns/sessions in the same chat (text only;
@@ -159,9 +163,22 @@ class ReActAgent:
         budget_exhausted = False
         context_chars_saved = 0
         memory_written = 0
+        vector_memory_written = 0
+        vector_memory_used = False
+        dialogue_pairs: list[tuple[str, str]] = []
 
         for turn_idx, user_text in enumerate(case["turns"]):
             messages.append({"role": "user", "content": user_text})
+            if memory_enabled:
+                # durable preferences (nickname / tone / carrier) are upserted into the structured layer
+                memory_written += preference_store.store_preferences(user_id, user_text)
+                # structured memory + vector recall of historical dialogue fragments relevant to this turn
+                turn_memory = memory_store.build_memory_context(user_id, query=user_text)
+                messages[0]["content"] = self.system_prompt + ("\n\n" + turn_memory if turn_memory else "")
+                if turn_memory:
+                    memory_used = True
+                    if "相关历史对话片段" in turn_memory:
+                        vector_memory_used = True
             final: str | None = None
             turn_tool_results: list[dict] = []
             pending_errors: list[dict] = []
@@ -299,6 +316,7 @@ class ReActAgent:
                 final = "[达到最大步数，未给出最终回复]"
                 messages.append({"role": "assistant", "content": final})
             final_answers.append(final)
+            dialogue_pairs.append((user_text, final))
             if budget_exhausted:
                 break
 
@@ -320,6 +338,12 @@ class ReActAgent:
                     key = f"ticket-{rs.get('aftersale_id') or entry['name']}"
                     memory_store.record_episode(user_id, key, "，".join(parts), now=now)
                     memory_written += 1
+            # vector layer: embed this session's dialogue as one fragment for semantic recall later
+            if dialogue_pairs:
+                user_all = "；".join(u for u, _ in dialogue_pairs)
+                answer_all = "；".join(a for _, a in dialogue_pairs if a and not a.startswith("[达到"))
+                if answer_all and vector_store.record_dialogue(user_id, user_all, answer_all):
+                    vector_memory_written += 1
 
         summary = {
             "final_answers": final_answers,
@@ -336,8 +360,10 @@ class ReActAgent:
             "verifier_codes": verifier_codes,
             "experience_hits": experience_hits,
             "experiences_recorded": experiences_recorded,
-            "memory_used": bool(memory_context),
+            "memory_used": memory_used,
             "memory_written": memory_written,
+            "vector_memory_used": vector_memory_used,
+            "vector_memory_written": vector_memory_written,
             "context_chars_saved": context_chars_saved,
         }
         if tracer:

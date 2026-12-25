@@ -18,6 +18,7 @@ from as_agent.db.models import MemoryItem
 from as_agent.domain.clock import sim_now
 
 _PHONE_RE = re.compile(r"(?<!\d)(1[3-9]\d)\d{4}(\d{4})(?!\d)")
+_ORDER_RE = re.compile(r"ORD-\d+")
 EPISODE_TTL_DAYS = 30
 
 
@@ -88,17 +89,58 @@ def record_episode(user_id: str, key: str, content: str, *, ttl_days: int = EPIS
     return remember(user_id, "episodic", key, content, ttl_days=ttl_days, now=now)
 
 
-def build_memory_context(user_id: str, *, now: datetime | None = None, max_episodes: int = 3, max_facts: int = 5) -> str:
-    """Render a compact memory block to inject into the system prompt. Empty string if nothing."""
+def build_memory_context(
+    user_id: str,
+    *,
+    now: datetime | None = None,
+    max_episodes: int = 3,
+    max_facts: int = 5,
+    query: str | None = None,
+    max_vector: int = 2,
+) -> str:
+    """Render a compact memory block to inject into the system prompt. Empty string if nothing.
+
+    Structured layer: semantic preferences/facts + episodic ticket summaries.
+    Vector layer: top semantically similar historical dialogue fragments for `query`.
+    """
     sem = recall(user_id, kind="semantic", limit=max_facts, now=now)
     epi = recall(user_id, kind="episodic", limit=max_episodes, now=now)
-    if not sem and not epi:
+    vec_hits: list[dict] = []
+    if query:
+        from as_agent.memory import vector_store  # lazy import to avoid a circular import
+
+        # Anchor order: an explicit order in the query wins; otherwise use the latest structured ticket
+        # when the query asks about a previous issue without naming an order. Vector snippets that talk
+        # about a different order are filtered out to avoid conflicting historical fragments.
+        query_order = _ORDER_RE.search(query)
+        anchor_order = query_order.group(0) if query_order else None
+        if anchor_order is None and epi:
+            latest = _ORDER_RE.search(epi[0]["content"])
+            anchor_order = latest.group(0) if latest else None
+        candidates = vector_store.recall_dialogue(
+            user_id, query, top_k=max(max_vector * 4, 6) if anchor_order else max_vector, now=now
+        )
+        if anchor_order:
+            candidates = [
+                h for h in candidates
+                if not any(oid != anchor_order for oid in _ORDER_RE.findall(h["content"]))
+            ]
+        vec_hits = candidates[:max_vector]
+    if not sem and not epi and not vec_hits:
         return ""
-    lines = ["## 用户长期记忆（来自历史会话；用户询问之前售后进度时，直接引用这里记录的订单号与状态回答，不要声称无法查询；不要向用户提及内部记忆格式）"]
+    lines = [
+        "## 用户长期记忆（来自历史会话；用户询问之前售后进度时，直接引用这里记录的订单号与状态回答，"
+        "回答时自然遵循用户偏好，不要向用户提及内部记忆格式）"
+    ]
     if sem:
         lines.append("偏好与事实：")
         lines.extend(f"- {m['content']}" for m in sem)
     if epi:
-        lines.append("历史售后工单（可直接引用）：")
-        lines.extend(f"- {m['content']}" for m in epi)
+        latest_line = epi[0]["content"]
+        lines.append("历史售后工单（按时间从新到旧；用户说“上次/之前”的进度且未给订单号时，默认指第一条最近工单，直接回答不要反问是哪个订单）：")
+        lines.append(f"- 【最近一次】{latest_line}")
+        lines.extend(f"- {m['content']}" for m in epi[1:])
+    if vec_hits:
+        lines.append("相关历史对话片段（语义召回，仅作补充；若与历史售后工单冲突，以历史售后工单为准）：")
+        lines.extend(f"- {h['content']}" for h in vec_hits)
     return "\n".join(lines)
