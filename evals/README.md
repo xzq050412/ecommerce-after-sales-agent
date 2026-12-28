@@ -79,3 +79,20 @@ python scripts/run_eval.py --split test --tag baseline   # held-out 仅在验收
 
 判分：`expected.outcome = "composite"`，`actions` 按订单逐项校验（类型/状态/金额/issue_type/reship_reason/escalate/reject），答复关键词与引用在合并答复上校验。
 运行：`python scripts/run_multi_intent_probes.py --stage v1`
+
+
+## golden_v4（`golden_v4_dev.jsonl` 200 / `golden_v4_test.jsonl` 100，扩样本主评测集）
+
+由 `scripts/build_eval_set_v4.py` 生成（固定随机种子 2026；所有带订单用例使用未在 v1–v3/回归/多意图探针中出现过的 257 个订单，每单只用一次；金额/状态 expected 构建时由规则引擎实时计算）：
+
+- **257 条订单用例**：无理由退款（含边界、大额审批、运费保障/运费险、部分退款分摊）、质量问题/超期/生鲜定制密封排除、重复申请/已取消/未支付、物流异常（未发货 48h、揽收超时、在途停滞、丢件、派送失败、已签收未收到）、价保（7/30 天、商品标识、已价保补差、超期/秒杀/无差价/已申请售后）
+- **43 条无订单用例**：25 条政策/商品 FAQ 引用（RAG citation）、10 条无依据拒答（RAG abstain）、2 条发票转人工、2 条情绪投诉转人工、4 条超范围拒绝
+- **划分**：按 scenario 分层，dev 200 / held-out 100；与 v3 测试集独立，不作为调参依据。
+- **校验**：`tests/test_eval_v4.py` 检查数量、ID 唯一、订单唯一且与历史评测不重叠、场景覆盖与拒答禁用词。
+
+运行：
+```bash
+python scripts/run_eval.py --split dev  --eval-set v4 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag v4_full
+python scripts/run_eval.py --split test --eval-set v4 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag v4_full_test
+python scripts/run_llm_judge.py --run eval_results/<run_dir> --eval-set v4
+```

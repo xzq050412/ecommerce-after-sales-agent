@@ -29,7 +29,7 @@ def main() -> None:
     logging.getLogger("openai").setLevel(logging.WARNING)
     parser = argparse.ArgumentParser(description="LLM-as-judge soft scoring for an existing eval run")
     parser.add_argument("--run", required=True, help="eval_results/<run_dir> or path to results.jsonl")
-    parser.add_argument("--eval-set", default="v3", choices=["v1", "v2", "v3"])
+    parser.add_argument("--eval-set", default="v3", choices=["v1", "v2", "v3", "v4"])
     parser.add_argument("--cases", default="", help="comma-separated case jsonl paths (overrides --eval-set)")
     parser.add_argument("--suffix", default="", help="suffix for output files (e.g. _repeat for stability checks)")
     parser.add_argument("--limit", type=int, default=None, help="only judge the first N results (stability checks)")

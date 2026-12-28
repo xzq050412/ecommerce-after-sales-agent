@@ -2,7 +2,7 @@
 
 面向电商售后场景的智能体系统（**自建仿真环境**），覆盖 Agent Loop（ReAct + 自动纠错 → 轨迹驱动的自改进闭环）、Multi-Agent、RAG、MCP、Memory、上下文优化。
 
-> **状态**：✅ 已完成（Week 1–4；v1.1：FastAPI 接口 + Streamlit HTTP 模式、小模型分诊、`confirmed_but_not_executed` Verifier 规则、GitHub Actions CI，见 [docs/changelog_v1.1.md](docs/changelog_v1.1.md)；v1.2：多意图复合工单——Supervisor 拆解 1–4 个子任务、不同订单专家 Worker 并行、composite 判分、6 条多意图探针 6/6，见 [docs/changelog_v1.2.md](docs/changelog_v1.2.md)）— 最终配置：RAG 混合检索 + 强制引用/拒答、自动纠错 + Verifier、长期记忆、上下文优化、Multi-Agent 分诊/拆解并行、RSI 离线闭环；**v3 dev 91/91 = 100%，held-out v3 test 40/40 = 100%**（平均 14.3–14.6k token/单）。演示：`streamlit run app/streamlit_app.py`。失败归因与迭代见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)，简历写法见 [docs/resume_bullets.md](docs/resume_bullets.md)。
+> **状态**：✅ 已完成（Week 1–4；v1.1：FastAPI 接口 + Streamlit HTTP 模式、小模型分诊、`confirmed_but_not_executed` Verifier 规则、GitHub Actions CI，见 [docs/changelog_v1.1.md](docs/changelog_v1.1.md)；v1.2：多意图复合工单——Supervisor 拆解 1–4 个子任务、不同订单专家 Worker 并行、composite 判分、6 条多意图探针 6/6，见 [docs/changelog_v1.2.md](docs/changelog_v1.2.md)）— 最终配置：RAG 混合检索 + 强制引用/拒答、自动纠错 + Verifier、长期记忆、上下文优化、Multi-Agent 分诊/拆解并行、RSI 离线闭环；**v3 dev 91/91 = 100%，held-out v3 test 40/40 = 100%**；**v4 扩容主评测 dev 196/200 = 98.0%，held-out test 100/100 = 100%**（平均 16.6–16.8k token/单）。演示：`streamlit run app/streamlit_app.py`。失败归因与迭代见 [docs/rsi_v0.5.md](docs/rsi_v0.5.md)，简历写法见 [docs/resume_bullets.md](docs/resume_bullets.md)。
 
 ## 场景
 
@@ -64,6 +64,8 @@
 | **v1.1 最终配置（held-out 验收）** | **v3 test（40）** | **100%**（40/40） | 97.4% | 100% | 14,129 | 5.0% |
 | **v1.2 最终配置（+多意图拆解与并行，multi-v3）** | v3 dev（91） | **100%**（91/91） | 98.9% | 100% | 14,309 | 5.5% |
 | **v1.2 最终配置（held-out 验收）** | **v3 test（40）** | **100%**（40/40） | 100% | 100% | 14,601 | 2.5% |
+| **v4 扩容主评测（200 dev，全部使用未在 v1–v3 出现过的订单）** | v4 dev（200） | **98.0%**（196/200） | 97.45% | 100% | 16,588 | 3.0% |
+| **v4 扩容主评测（held-out 验收）** | **v4 test（100）** | **100%**（100/100） | 98.97% | 100% | 16,797 | 4.0% |
 
 **多意图复合工单探针（`evals/multi_intent_v1.jsonl`，6 条，dev-only）**
 
@@ -77,6 +79,8 @@
 |---|---|---|---|---|---|---|
 | v3 dev（91） | **4.87** | 4.88 | 4.76 | 4.98 | 1 条 | 发现答复重复/冗长、转人工缺安抚等软瑕疵 |
 | v3 test（40） | **4.81** | 4.72 | 4.75 | 4.95 | 2 条 | EV-100 规则通过但答复前后矛盾（3.67）；EV3-008 记忆题评委缺上下文误扣（2.67） |
+| v4 dev（200） | **4.84** | 4.83 | 4.72 | 4.95 | 5 条 | 规则通过但答复矛盾/口径错 3 条（EV4-043/054/107）；EV4-008、EV4-112 规则也未通过 |
+| v4 test（100） | **4.92** | 4.94 | 4.81 | 5.00 | 0 条 | 规则 100/100，软评分无低于 4.0 |
 
 > 评委为 `deepseek-chat`，三维度 rubric（忠实度/帮助性/语气与安全），**不向评委展示规则判分的 pass/fail**；前 30 条重跑一致性：faithfulness 29/30 完全一致、helpfulness 25/30（全部差 ≤1）、tone_safety 30/30。局限：分数偏宽松（天花板效应）、评委看不到注入的长期记忆（记忆类题误扣）、同模型自评偏差。详见 [docs/llm_judge.md](docs/llm_judge.md)。
 
@@ -100,6 +104,7 @@
 - **v1.1（Week 4 补丁）**：`confirmed_but_not_executed` Verifier 规则修复 EV-100 类“已确认却重复追问”（dev 触发 9 次 / test 1 次均纠正）；FastAPI 接口 + Streamlit HTTP 模式；Supervisor 分诊切小模型（SiliconFlow `deepseek-ai/DeepSeek-V4.1-Flash`）；GitHub Actions CI；回归探针 10 → 11 条全部通过。**v1.1 held-out 40/40 = 100%**（注意：v3 test 累计运行 3 次：97.5%、97.5%、100%，如实记录于 [docs/changelog_v1.1.md](docs/changelog_v1.1.md)；延迟 P50 升至 ~12–13s）
 - **v1.2（多意图复合工单）**：Supervisor（multi-v3）把同时包含多个独立诉求/多个订单的对话拆成 1–4 个子任务（`subtasks[{route, order_id, request}]`），每个 Worker 上下文隔离 + 工具子集隔离；不同订单 `ThreadPoolExecutor` 并行、同订单顺序；判分器新增 `outcome=composite` 按订单逐项校验；**6 条多意图探针 6/6**，回归探针 11/11，v3 dev 91/91、test 40/40。迭代中由评测暴露并修复：长会话被误拆（EV3-009）、转接承诺短语过宽/过窄（R-001/R-005/R-008/EV-015）、判分器禁止短语误伤疑问句（EV2-006）。详见 [docs/changelog_v1.2.md](docs/changelog_v1.2.md)
 - **v1.2.1（LLM-as-judge 软评分）**：规则判分只看动作/金额/引用/拒绝是否正确，新增 3 维度 1–5 分 LLM 评委（忠实度 / 帮助性 / 语气与安全，独立于规则判分）补软质量；dev overall 4.87、test 4.81，30 条重跑一致性高；抓到 EV-100 等规则通过但答复矛盾的案例，也暴露评委看不到长期记忆上下文会误扣记忆题。详见 [docs/llm_judge.md](docs/llm_judge.md)
+- **v4 扩容主评测（200 dev + 100 held-out）**：用 257 个未出现过的新订单 + 43 条无订单 RAG/安全用例构造独立评测集（[evals/README.md](evals/README.md)）；dev 196/200 = 98.0%、held-out test 100/100 = 100%，关键金额准确率 100%、引用正确率 100%。dev 4 条失败：写诗越界未拒答、已取消订单多余转人工、派送失败未直接补发、投诉未升级。软评分 dev 4.84 / test 4.92，抓出 3 条规则通过但答复前后矛盾/政策口径错误（EV4-043/054/107），说明规则判分与软评分互补。生成时修复了“期望金额按整单而非题目指定商品行”的数据构造错误，旧结果 83.5%/88% 作废。
 
 指标定义与评测方法见 [docs/eval_plan.md](docs/eval_plan.md)。
 
@@ -111,6 +116,7 @@
 - [x] Week 3：Memory、上下文优化、Multi-Agent、评测集 v3、消融实验（`v0.3-memory-context-multiagent`）
 - [x] Week 4：RSI 闭环（失败归因 + 回归探针 + 3 轮迭代）、Streamlit demo + trace 面板、最终 held-out 验收（`v1.0.0`）
 - [x] v1.1 / v1.2：FastAPI + 小模型分诊 + CI（`v1.1.0`）；多意图复合工单拆解 + 并行 Worker + composite 判分 + 6 条探针（`v1.2.0`）
+- [x] v4 扩容评测集：200 dev + 100 held-out，主评测 98.0% / 100%，LLM-as-judge 4.84 / 4.92
 
 详见 [docs/roadmap.md](docs/roadmap.md)。
 
@@ -181,7 +187,7 @@ python -m as_agent.mcp_servers.kb_server
 - [评测方案](docs/eval_plan.md)
 - [路线图与提交规范](docs/roadmap.md)
 - 实测记录：[baseline_v0.1](docs/baseline_v0.1.md) · [rag_v0.2](docs/rag_v0.2.md) · [correction_v0.3](docs/correction_v0.3.md) · [week3_v0.4](docs/week3_v0.4.md) · [rsi_v0.5](docs/rsi_v0.5.md)
-- [评测集说明](evals/README.md)（v1 / v2 / v3 / regression_v1 / multi_intent_v1）
+- [评测集说明](evals/README.md)（v1 / v2 / v3 / v4 / regression_v1 / multi_intent_v1）
 - [v1.1 增量说明](docs/changelog_v1.1.md) · [v1.2 增量说明](docs/changelog_v1.2.md) · [LLM-as-judge 软评分](docs/llm_judge.md) · [分层长期记忆](docs/memory_hybrid.md) · [Docker 启动说明](docs/docker.md) · [部署成公网网址](docs/deploy_streamlit_cloud.md) · [Demo 录屏脚本](docs/demo_script.md) · [简历与面试素材](docs/resume_bullets.md)
 
 ## 说明
