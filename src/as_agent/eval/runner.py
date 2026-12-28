@@ -246,6 +246,7 @@ def compute_metrics(results: list[dict]) -> dict:
         "avg_prompt_tokens": round(statistics.mean([r["usage"]["prompt_tokens"] for r in results]), 1),
         "avg_completion_tokens": round(statistics.mean([r["usage"]["completion_tokens"] for r in results]), 1),
         "avg_llm_calls": round(statistics.mean([r["llm_calls"] for r in results]), 2),
+        "avg_latency_ms": round(statistics.mean(latencies), 1),
         "p50_latency_ms": round(_percentile(latencies, 0.50), 1),
         "p95_latency_ms": round(_percentile(latencies, 0.95), 1),
         "total_tool_calls": sum(len(r["tool_calls"]) for r in results),
