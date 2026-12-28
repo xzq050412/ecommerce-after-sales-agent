@@ -115,3 +115,13 @@ DISABLE_VECTOR_MEMORY=1 python scripts/run_eval.py --split dev --eval-set memory
 python scripts/run_eval.py --split dev --eval-set memory_v1 --agent rag --verifier --fault-retry --context-opt --multi-agent --tag mem_v1_nomem
 ```
 结果：探针通过 hybrid 23/24、structured-only 16/24、no-memory 2/24（详见 `docs/memory_eval_v1.md`）。
+
+
+## multi_intent_v2（`multi_intent_v2_dev.jsonl` 12 条 / `multi_intent_v2_test.jsonl` 8 条，多意图扩容）
+
+由 `scripts/build_multi_intent_v2.py` 生成（20 条共 37 个互不重复的单商品订单，不与 `multi_intent_v1` 重叠；金额/状态由规则引擎计算；校验 `tests/test_multi_intent_v2.py`）：
+
+- 13 种组合：两单退款（含大额 pending_approval 混合）、退款+价保、退款+丢件/派送失败补发、退款+揽收超时/在途停滞转快递、换货+价保、换货+丢件补发、价保+发票转人工、退款+政策咨询（2 种）、三意图（退款+价保+物流；退款+补发+价保到账咨询）
+- 判分仍为 `outcome=composite` 逐订单校验；新增 `subtasks` / `parallel` 结果字段与 `composite_cases` / `parallel_cases` 指标
+- 运行：`python scripts/run_multi_intent_probes.py --stage v2 --split dev`（held-out 用 `--split test`，仅验收跑）
+- 结果：dev 12/12、test 8/8、合计 20/20 = 100%；20/20 为 composite 路由；15/20 parallel=true（含 FAQ 的 5 条顺序执行）；平均 26,300 token/条，P50 16.96s / P95 43.11s（详见 `docs/multi_intent_v2.md`）

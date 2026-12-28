@@ -1,6 +1,9 @@
 """Run multi-intent (composite ticket) probes with the final agent stack.
 
-Usage: python scripts/run_multi_intent_probes.py [--stage v1]
+Usage:
+    python scripts/run_multi_intent_probes.py --stage v1
+    python scripts/run_multi_intent_probes.py --stage v2 --split dev
+    python scripts/run_multi_intent_probes.py --stage v2 --split test
 """
 
 from __future__ import annotations
@@ -28,11 +31,19 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("openai").setLevel(logging.WARNING)
     parser = argparse.ArgumentParser()
-    parser.add_argument("--stage", default="v1")
+    parser.add_argument("--stage", default="v1", choices=["v1", "v2"])
+    parser.add_argument("--split", default="dev", choices=["dev", "test", "all"])
     args = parser.parse_args()
 
-    cases = load_cases([ROOT / "evals" / "multi_intent_v1.jsonl"])
-    run_id = f"{datetime.now():%Y%m%d-%H%M%S}_multi_intent_{args.stage}"
+    if args.stage == "v1":
+        case_paths = [ROOT / "evals" / "multi_intent_v1.jsonl"]
+        suffix = "v1"
+    else:
+        splits = ["dev", "test"] if args.split == "all" else [args.split]
+        case_paths = [ROOT / "evals" / f"multi_intent_v2_{s}.jsonl" for s in splits]
+        suffix = f"v2_{args.split}"
+    cases = load_cases(case_paths)
+    run_id = f"{datetime.now():%Y%m%d-%H%M%S}_multi_intent_{suffix}"
     out_dir = ROOT / "eval_results" / run_id
     out_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(ROOT / "data" / "after_sales.db", out_dir / "multi.db")
@@ -48,9 +59,18 @@ def main() -> None:
     )
     m = outcome["metrics"]
     print("\n=== SUMMARY ===")
-    print(json.dumps({k: m[k] for k in ("run_id", "cases", "task_success_rate", "passed", "total", "avg_tokens_per_case", "p50_latency_ms", "p95_latency_ms", "verifier_triggers")}, ensure_ascii=False, indent=2))
+    print(json.dumps({k: m.get(k) for k in (
+        "run_id", "cases", "task_success_rate", "passed", "total", "avg_tokens_per_case",
+        "p50_latency_ms", "p95_latency_ms", "verifier_triggers", "composite_cases", "parallel_cases",
+    )}, ensure_ascii=False, indent=2))
     for r in outcome["results"]:
-        print(f"  {r['id']} scenario={r['scenario']} route={r.get('route')} passed={r['passed']} tokens={r['usage']['total_tokens']} latency={r['latency_ms']}ms tools={[t['name'] for t in r['tool_calls']]}")
+        subs = [f"{s.get('route')}:{s.get('order_id')}" for s in (r.get("subtasks") or [])]
+        print(
+            f"  {r['id']} scenario={r['scenario']} route={r.get('route')} parallel={r.get('parallel')} "
+            f"subtasks={subs} passed={r['passed']} tokens={r['usage']['total_tokens']} latency={r['latency_ms']}ms"
+        )
+        if not r["passed"]:
+            print("    reasons:", r["reasons"])
     print("report:", out_dir / "report.md")
 
 

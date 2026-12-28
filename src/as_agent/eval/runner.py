@@ -139,6 +139,8 @@ def run_eval(
             "vector_memory_written": run.get("vector_memory_written", 0),
             "context_chars_saved": run.get("context_chars_saved", 0),
             "route": run.get("route"),
+            "subtasks": run.get("subtasks"),
+            "parallel": run.get("parallel"),
             "final_answer": "\n---\n".join(run["final_answers"]),
             "error": error,
         }
@@ -253,6 +255,8 @@ def compute_metrics(results: list[dict]) -> dict:
         "tool_errors": sum(r["tool_errors"] for r in results),
         "runtime_errors": sum(1 for r in results if r.get("error")),
         "by_ticket_type": by_type,
+        "composite_cases": sum(1 for r in results if str(r.get("route") or "").startswith("composite")),
+        "parallel_cases": sum(1 for r in results if r.get("parallel")),
         **summarize_judge([r["judge"] for r in results if r.get("judge")]),
     }
 
