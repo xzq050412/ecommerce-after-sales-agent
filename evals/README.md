@@ -96,3 +96,22 @@ python scripts/run_eval.py --split dev  --eval-set v4 --agent rag --verifier --f
 python scripts/run_eval.py --split test --eval-set v4 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag v4_full_test
 python scripts/run_llm_judge.py --run eval_results/<run_dir> --eval-set v4
 ```
+
+
+## golden_memory_v1（`golden_memory_v1_dev.jsonl` 33 条 / `golden_memory_v1_test.jsonl` 18 条，Memory 专项）
+
+由 `scripts/build_memory_eval_v1.py` 生成（确定性选订单/用户；setup 与 probe 同 split、同用户，workflow 间用户/订单不重叠；27 个前置写入会话 + **24 个跨会话探针**，dev 15 / held-out 9）：
+
+- episodic 8：退款/价保/补发/大额待审批/转快递工单回忆、最新工单冲突、无关会话后回忆、偏好+工单组合
+- preference 6：称呼/语气/物流偏好、同 key 覆盖、三项组合、无关会话后保持
+- vector_semantic 8：仅出现在对话里、结构化层抽不出的信息（宠物名/搬家/过敏/驿站/手机品牌/手机号脱敏/饮食/楼层）
+- isolation 2：无历史用户不编造订单号、跨用户不泄露订单
+- 校验：`tests/test_memory_eval_v1.py`
+
+运行（三组对照，`DISABLE_VECTOR_MEMORY=1` 为仅结构化层）：
+```bash
+python scripts/run_eval.py --split dev --eval-set memory_v1 --agent rag --verifier --fault-retry --context-opt --multi-agent --memory --tag mem_v1_hybrid
+DISABLE_VECTOR_MEMORY=1 python scripts/run_eval.py --split dev --eval-set memory_v1 --agent rag --verifier --fault-retry --context-opt --multi-agent --memory --tag mem_v1_struct
+python scripts/run_eval.py --split dev --eval-set memory_v1 --agent rag --verifier --fault-retry --context-opt --multi-agent --tag mem_v1_nomem
+```
+结果：探针通过 hybrid 23/24、structured-only 16/24、no-memory 2/24（详见 `docs/memory_eval_v1.md`）。

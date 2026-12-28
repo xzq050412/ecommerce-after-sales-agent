@@ -117,6 +117,18 @@
 
 - 结论：向量层带来的额外耗时约 **+1.6s/条（+19%）**，来自远程 embedding API 的写入与召回调用，平均 LLM 调用数基本不变（5.55 vs 5.58）；详见 [docs/latency_ab_v4.md](docs/latency_ab_v4.md)
 
+**Memory 专项评测（memory_v1，24 个跨会话探针：dev 15 / held-out 9）**
+
+| 配置 | dev 探针 | held-out 探针 | 合计 | 任务成功率（含 setup） |
+|---|---|---|---|---|
+| hybrid（结构化 + 向量） | **15/15** | **8/9** | **23/24 = 95.8%** | dev 33/33，test 17/18 |
+| structured-only（`DISABLE_VECTOR_MEMORY=1`） | 10/15 | 6/9 | 16/24 = 66.7% | dev 28/33，test 15/18 |
+| no-memory | 1/15 | 1/9 | 2/24 = 8.3% | dev 19/33，test 10/18 |
+
+- 按类别（dev+test）：历史工单回忆 hybrid/structured = 8/8，偏好 = 6/6，用户隔离 = 2/2；**仅向量可答的 8 题 hybrid 7/8 vs structured 0/8 vs no-memory 0/8**，这是向量层独立的增益证据
+- 唯一 held-out 失败为手机号脱敏回忆：向量已召回，但模型出于隐私保守拒绝说出 `138****5678`（未泄露完整号码，按 rubric 记失败）
+- 27 个前置写入会话在所有配置下全部通过；详见 [docs/memory_eval_v1.md](docs/memory_eval_v1.md)
+
 **观察**：
 - v1 上基线接近饱和（见 [docs/baseline_v0.1.md](docs/baseline_v0.1.md)），因此从 +RAG 起统一在 v2 dev 上对比
 - +RAG 把引用正确率 63.6% → 100%、成功率 92.9% → 100%（rag-v1 首轮 96.5%，修正“拒绝 vs 转人工边界 / 情绪激动立即转人工”两条提示后满分，见 [docs/correction_v0.3.md](docs/correction_v0.3.md)）
@@ -143,6 +155,7 @@
 - [x] v4 扩容评测集：200 dev + 100 held-out，主评测 98.0% / 100%，LLM-as-judge 4.84 / 4.92
 - [x] 故障注入扩容：v4 dev 200 × seed 42/43/44，302 次注入 / 268 次受影响调用，恢复率 98.5%（97.2%–100%），任务成功率 99.0%
 - [x] 向量记忆耗时 A/B：v4 dev 200 逐条配对，平均延迟 8.30s → 9.89s（+1.60s，95% CI 1.03–2.17s），token 基本不变
+- [x] Memory 专项扩容：24 个跨会话探针（dev 15 / test 9），hybrid 23/24、structured-only 16/24、no-memory 2/24；向量独有 7/8 vs 0/8
 
 详见 [docs/roadmap.md](docs/roadmap.md)。
 
