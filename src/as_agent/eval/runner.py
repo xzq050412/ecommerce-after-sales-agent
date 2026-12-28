@@ -151,6 +151,11 @@ def run_eval(
         print(f"[{status}] {case_id} {case['ticket_type']:3s} {case['scenario']:24s} steps={run['steps']:2d} tok={run['usage']['total_tokens']:5d} {('| ' + '; '.join(grade['reasons'])) if grade['reasons'] else ''}", flush=True)
 
     metrics = compute_metrics(results)
+    registry = getattr(agent, "registry", None)
+    if registry is not None and hasattr(registry, "injected"):
+        metrics["fault_rate"] = getattr(registry, "fault_rate", None)
+        metrics["fault_seed"] = getattr(registry, "seed", None)
+        metrics["fault_injected"] = int(getattr(registry, "injected", 0))
     metrics.update(
         {
             "run_id": run_id,
@@ -195,8 +200,14 @@ def compute_metrics(results: list[dict]) -> dict:
         bucket["passed"] += int(r["passed"])
     cite_cases = [r for r in results if r.get("expected_cite_any")]
     recovered = sum(r.get("recovered_tool_calls", 0) for r in results)
-    persistent_errors = sum(r["tool_errors"] for r in results)
-    fault_denominator = recovered + persistent_errors
+    fault_codes = {"upstream_timeout", "service_unavailable"}
+    persistent_fault_errors = sum(
+        1
+        for r in results
+        for t in r.get("tool_calls", [])
+        if not t.get("recovered") and t.get("error_code") in fault_codes
+    )
+    fault_denominator = recovered + persistent_fault_errors
 
     def cites_correctly(r: dict) -> bool:
         upper = (r.get("final_answer") or "").upper()
@@ -220,6 +231,8 @@ def compute_metrics(results: list[dict]) -> dict:
         else None,
         "citation_cases": len(cite_cases),
         "recovered_tool_calls": recovered,
+        "persistent_fault_errors": persistent_fault_errors,
+        "fault_affected_calls": fault_denominator,
         "fault_recovery_rate": round(recovered / fault_denominator, 4) if fault_denominator else None,
         "verifier_triggers": sum(r.get("verifier_triggered", 0) for r in results),
         "experience_hits": sum(r.get("experience_hits", 0) for r in results),
@@ -269,6 +282,19 @@ def render_report(metrics: dict, results: list[dict]) -> str:
         f"| 平均 LLM 调用次数 | {metrics['avg_llm_calls']} |",
         f"| 延迟 P50 / P95 | {metrics['p50_latency_ms']} ms / {metrics['p95_latency_ms']} ms |",
         f"| 工具调用总数 / 工具异常 | {metrics['total_tool_calls']} / {metrics['tool_errors']} |",
+    ]
+    if metrics.get("fault_rate"):
+        lines += [
+            "",
+            "## 故障注入",
+            "",
+            f"- fault_rate={metrics.get('fault_rate')} seed={metrics.get('fault_seed')} "
+            f"injected={metrics.get('fault_injected', 0)} affected_calls={metrics.get('fault_affected_calls', 0)}",
+            f"- recovered_calls={metrics.get('recovered_tool_calls', 0)} "
+            f"persistent_fault_errors={metrics.get('persistent_fault_errors', 0)} "
+            f"fault_recovery_rate={metrics.get('fault_recovery_rate')}",
+        ]
+    lines += [
         "",
         "## By ticket type",
         "",

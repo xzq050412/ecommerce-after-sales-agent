@@ -93,6 +93,7 @@ class FaultInjectingRegistry:
 
         self.base = base
         self.fault_rate = max(0.0, min(float(fault_rate), 1.0))
+        self.seed = seed
         self._rng = random.Random(seed)
         self.injected = 0
 

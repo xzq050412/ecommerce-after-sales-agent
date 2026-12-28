@@ -43,6 +43,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--out-root", default=str(ROOT / "eval_results"))
     parser.add_argument("--fault-rate", type=float, default=0.0, help="inject transient tool faults with this probability")
+    parser.add_argument("--fault-seed", type=int, default=42, help="random seed for fault injection")
     parser.add_argument("--verifier", action="store_true", help="enable deterministic verifier on final answers")
     parser.add_argument("--fault-retry", action="store_true", help="retry retryable tool errors before showing to the model")
     parser.add_argument("--experience", action="store_true", help="enable runtime experience store (record + inject)")
@@ -77,7 +78,7 @@ def main() -> None:
 
     registry: ToolRegistry | FaultInjectingRegistry = ToolRegistry.from_mcp_servers()
     if args.fault_rate > 0:
-        registry = FaultInjectingRegistry(registry, fault_rate=args.fault_rate, seed=42)
+        registry = FaultInjectingRegistry(registry, fault_rate=args.fault_rate, seed=args.fault_seed)
     llm = LLMClient()
     cfg = AgentConfig(
         use_verifier=args.verifier,
@@ -110,7 +111,8 @@ def main() -> None:
         "run_id", "model", "prompt_version", "cases", "task_success_rate", "one_shot_resolution_rate",
         "key_action_amount_accuracy", "handoff_rate", "avg_tokens_per_case", "avg_llm_calls",
         "p50_latency_ms", "p95_latency_ms", "tool_errors", "citation_accuracy",
-        "fault_recovery_rate", "recovered_tool_calls", "verifier_triggers",
+        "fault_recovery_rate", "fault_rate", "fault_seed", "fault_injected",
+        "fault_affected_calls", "persistent_fault_errors", "recovered_tool_calls", "verifier_triggers",
         "context_chars_saved", "memory_writes",
     )
     if args.llm_judge:
