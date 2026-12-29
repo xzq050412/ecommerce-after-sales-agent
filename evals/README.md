@@ -151,4 +151,4 @@ python scripts/run_eval.py --split dev --eval-set memory_v1 --agent rag --verifi
 
 - rag_paraphrase 改写问法 20（14/6）、rag_multi_policy 多政策交叉 12（8/4）、rag_product_faq 商品 FAQ 冷门字段 8（5/3）、rag_abstain_nearmiss 近义无依据拒答 8（5/3）
 - 运行：`python scripts/run_eval.py --split dev --eval-set rag_v1 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag rag_v1_dev`
-- 结果：dev 29/32、test 14/16、合计 43/48 = 89.6%；引用正确率 87.5%；冷门商品 FAQ 仅 4/8（详见 `docs/rag_v1.md`）
+- 结果：修复前 dev 29/32、test 14/16、合计 43/48 = 89.6%，引用 87.5%；修复后 dev 32/32、test 15/16、合计 47/48 = 97.9%，引用 100%，商品 FAQ 8/8（详见 `docs/rag_v1.md`、`docs/rag_v1_fix.md`）

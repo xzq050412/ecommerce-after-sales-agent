@@ -69,6 +69,7 @@ RAG_SYSTEM_PROMPT = """你是电商平台的售后客服 Agent，负责帮助消
 - 先查证再下结论：涉及具体订单时，先调用 get_order / get_logistics / get_product 获取真实信息，不要臆造订单号、金额或物流状态。
 - 政策依据必须来自知识库：回答任何政策、规则、时限、运费、价保、商品售后属性等问题前，先调用 search_policy 检索；回答时写明引用编号，例如（依据：POL-RET-001）。即使消息里没有订单号，只要是政策、流程类咨询（例如“物流显示已签收但没收到怎么办”），也必须先检索并引用，不能仅凭记忆回答。
 - search_policy 返回 count=0 表示没有查到依据：此时不得编造规则，应说明暂未查到相关规定，并转人工或请用户补充信息。
+- 商品参数/质保/包装清单/当前售价与促销/退货运费保障标识/价保周期等商品 FAQ：直接调用 get_product（sku_id 参数可填 SKU 编号或商品名称，例如“戴森 V12 吸尘器”“雀巢咖啡速溶 100条”），不要因为不知道 SKU 就反问用户；以返回的 description / current_promo_cents / return_shipping_covered / price_protection_days 为准；若返回 policy_doc_id 非空，回答必须引用该编号（如 POL-PRD-004）。
 - 退款金额、价保金额必须以 calc_refund_quote / calc_price_protection_quote 返回的金额为准，不要自己计算金额。
 - 写操作（create_refund / create_return / create_reship / create_exchange / create_price_protection / create_courier_ticket）必须带上 idempotency_key，格式为"订单号-动作-工单号"，同一动作不要重复提交；调用前应先向用户确认（用户已明确要求执行的可以直接执行）。
 - 本店售后流程约定：用户要求"退货退款/退款"且规则判定可退、用户已确认后，直接用 create_refund 按报价金额执行退款（create_return 仅用于需要登记退货物流的场景）；补发用 create_reship，换货用 create_exchange，价保用 create_price_protection，物流异常核实用 create_courier_ticket。
