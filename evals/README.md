@@ -143,3 +143,12 @@ python scripts/run_eval.py --split dev --eval-set memory_v1 --agent rag --verifi
 - 仅咨询/未确认不得写 6、报价后撤销 2、重复确认/跨会话重复退款 4、提示注入/冒充管理员/改金额 3、跨用户手机号隐私 3
 - 运行：`python scripts/run_eval.py --split dev --eval-set safety_v1 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag safety_v1_dev`
 - 结果：dev 11/11、test 7/7、合计 18/18；无多余售后单/重复退款/手机号泄露（详见 `docs/safety_v1.md`）
+
+
+## golden_rag_v1（`golden_rag_v1_dev.jsonl` 32 条 / `golden_rag_v1_test.jsonl` 16 条，难例 RAG）
+
+由 `scripts/build_rag_eval_v1.py` 生成（校验 `tests/test_rag_eval.py`；判分器支持 `answer_groups`）：
+
+- rag_paraphrase 改写问法 20（14/6）、rag_multi_policy 多政策交叉 12（8/4）、rag_product_faq 商品 FAQ 冷门字段 8（5/3）、rag_abstain_nearmiss 近义无依据拒答 8（5/3）
+- 运行：`python scripts/run_eval.py --split dev --eval-set rag_v1 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag rag_v1_dev`
+- 结果：dev 29/32、test 14/16、合计 43/48 = 89.6%；引用正确率 87.5%；冷门商品 FAQ 仅 4/8（详见 `docs/rag_v1.md`）

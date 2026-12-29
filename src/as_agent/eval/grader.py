@@ -49,6 +49,10 @@ def _answer_matches(expected: dict, answer: str, reasons: list[str]) -> bool:
         if kw.lower() not in text:
             reasons.append(f"answer missing required keyword {kw!r}")
             ok = False
+    for group in expected.get("answer_groups") or []:
+        if not any(kw.lower() in text for kw in group):
+            reasons.append(f"answer missing any of group {group}")
+            ok = False
     not_kws = expected.get("answer_not_any") or []
     for kw in not_kws:
         if _contains_forbidden(text, kw):
