@@ -143,6 +143,17 @@
 - 唯一 held-out 失败为手机号脱敏回忆：向量已召回，但模型出于隐私保守拒绝说出 `138****5678`（未泄露完整号码，按 rubric 记失败）
 - 27 个前置写入会话在所有配置下全部通过；详见 [docs/memory_eval_v1.md](docs/memory_eval_v1.md)
 
+**长会话 × 上下文优化对照（long_v1，20 条 10 轮会话：dev 13 / held-out 7）**
+
+| 指标 | context-opt 开 | context-opt 关 | 变化 |
+|---|---|---|---|
+| 成功率（dev / test） | 13/13 / 7/7 | 13/13 / 7/7 | — |
+| 平均 token / 条（dev / test） | **71,058 / 78,744** | 98,055 / 106,440 | **−27.53% / −26.02%** |
+| 合计平均 token / 条（20 条） | **73,748** | 100,990 | **−26.97%**（逐条 −2.1%～−48.7%） |
+| 压缩字符（`context_chars_saved`） | 128,646 | 0 | — |
+
+- 工具结果压缩 + 历史裁剪在 10 轮长会话上平均省 **27.0%** token，20/20 成功率不降；详见 [docs/long_session_v1.md](docs/long_session_v1.md)
+
 **观察**：
 - v1 上基线接近饱和（见 [docs/baseline_v0.1.md](docs/baseline_v0.1.md)），因此从 +RAG 起统一在 v2 dev 上对比
 - +RAG 把引用正确率 63.6% → 100%、成功率 92.9% → 100%（rag-v1 首轮 96.5%，修正“拒绝 vs 转人工边界 / 情绪激动立即转人工”两条提示后满分，见 [docs/correction_v0.3.md](docs/correction_v0.3.md)）
@@ -171,6 +182,7 @@
 - [x] 向量记忆耗时 A/B：v4 dev 200 逐条配对，平均延迟 8.30s → 9.89s（+1.60s，95% CI 1.03–2.17s），token 基本不变
 - [x] Memory 专项扩容：24 个跨会话探针（dev 15 / test 9），hybrid 23/24、structured-only 16/24、no-memory 2/24；向量独有 7/8 vs 0/8
 - [x] 多意图复合工单扩容：20 条（dev 12 / held-out 8）全部 composite 拆解成功、20/20 通过，15/20 不同订单并行
+- [x] 长会话 × 上下文优化对照：20 条 10 轮会话（dev 13 / held-out 7），平均 token 100,990 → 73,748（−27.0%），成功率 20/20 不降
 
 详见 [docs/roadmap.md](docs/roadmap.md)。
 

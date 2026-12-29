@@ -125,3 +125,12 @@ python scripts/run_eval.py --split dev --eval-set memory_v1 --agent rag --verifi
 - 判分仍为 `outcome=composite` 逐订单校验；新增 `subtasks` / `parallel` 结果字段与 `composite_cases` / `parallel_cases` 指标
 - 运行：`python scripts/run_multi_intent_probes.py --stage v2 --split dev`（held-out 用 `--split test`，仅验收跑）
 - 结果：dev 12/12、test 8/8、合计 20/20 = 100%；20/20 为 composite 路由；15/20 parallel=true（含 FAQ 的 5 条顺序执行）；平均 26,300 token/条，P50 16.96s / P95 43.11s（详见 `docs/multi_intent_v2.md`）
+
+
+## golden_long_v1（`golden_long_v1_dev.jsonl` 13 条 / `golden_long_v1_test.jsonl` 7 条，长会话专项）
+
+由 `scripts/build_long_session_eval.py` 生成（20 个互不重复用户 + 可退单商品订单，排除 v3 既有长会话订单；校验 `tests/test_long_session_eval.py`）：
+
+- 每条 10 轮：问候 → 订单号 → 退货/运费政策问答 → 金额与计算解释 → 提交退款 → 确认 → 到账时间；措辞有变体；期望 refund/completed + 精确金额
+- 运行：`python scripts/run_eval.py --split dev --eval-set long_v1 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag long_v1_on`（关闭对照组去掉 `--context-opt`）
+- 结果：context-opt 开/关成功率均 20/20；平均 token 73,748 vs 100,990（**−26.97%**，dev −27.53% / test −26.02%），压缩 128,646 字符（详见 `docs/long_session_v1.md`）
