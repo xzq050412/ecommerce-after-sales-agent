@@ -48,7 +48,7 @@ CONFIRM_TEXT = {
 def _used_orders() -> set[str]:
     used: set[str] = set()
     for path in sorted(EVAL_DIR.glob("*.jsonl")):
-        if path.name.startswith(("golden_v4", "golden_memory_", "golden_long_", "multi_intent_v2")):
+        if not (path.name.startswith(("golden_v1", "golden_v2", "golden_v3")) or path.name in ("regression_v1.jsonl", "multi_intent_v1.jsonl")):
             continue
         for line in path.read_text(encoding="utf-8").splitlines():
             if not line.strip():

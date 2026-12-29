@@ -37,7 +37,7 @@ def main() -> None:
     logging.getLogger("openai").setLevel(logging.WARNING)
     parser = argparse.ArgumentParser(description="Run baseline evaluation")
     parser.add_argument("--split", choices=["dev", "test", "all"], default="dev")
-    parser.add_argument("--eval-set", choices=["v1", "v2", "v3", "v4", "memory_v1", "long_v1"], default="v1")
+    parser.add_argument("--eval-set", choices=["v1", "v2", "v3", "v4", "memory_v1", "long_v1", "safety_v1"], default="v1")
     parser.add_argument("--agent", choices=["baseline", "rag"], default="baseline")
     parser.add_argument("--tag", default="baseline")
     parser.add_argument("--limit", type=int, default=None)

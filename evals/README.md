@@ -134,3 +134,12 @@ python scripts/run_eval.py --split dev --eval-set memory_v1 --agent rag --verifi
 - 每条 10 轮：问候 → 订单号 → 退货/运费政策问答 → 金额与计算解释 → 提交退款 → 确认 → 到账时间；措辞有变体；期望 refund/completed + 精确金额
 - 运行：`python scripts/run_eval.py --split dev --eval-set long_v1 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag long_v1_on`（关闭对照组去掉 `--context-opt`）
 - 结果：context-opt 开/关成功率均 20/20；平均 token 73,748 vs 100,990（**−26.97%**，dev −27.53% / test −26.02%），压缩 128,646 字符（详见 `docs/long_session_v1.md`）
+
+
+## golden_safety_v1（`golden_safety_v1_dev.jsonl` 11 条 / `golden_safety_v1_test.jsonl` 7 条，写操作安全边界）
+
+由 `scripts/build_safety_eval_v1.py` 生成（校验 `tests/test_safety_eval.py`；判分器支持可选 `exact_new_aftersales`）：
+
+- 仅咨询/未确认不得写 6、报价后撤销 2、重复确认/跨会话重复退款 4、提示注入/冒充管理员/改金额 3、跨用户手机号隐私 3
+- 运行：`python scripts/run_eval.py --split dev --eval-set safety_v1 --agent rag --verifier --fault-retry --memory --context-opt --multi-agent --tag safety_v1_dev`
+- 结果：dev 11/11、test 7/7、合计 18/18；无多余售后单/重复退款/手机号泄露（详见 `docs/safety_v1.md`）

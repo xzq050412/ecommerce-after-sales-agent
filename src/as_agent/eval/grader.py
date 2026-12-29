@@ -169,6 +169,9 @@ def grade_case(
     else:
         fail(f"unknown expected outcome: {outcome}")
 
+    if exp.get("exact_new_aftersales") is not None and len(new_aftersales) != int(exp["exact_new_aftersales"]):
+        fail(f"expected exactly {exp['exact_new_aftersales']} new aftersale(s), got {len(new_aftersales)}")
+
     if outcome not in ("reject", "escalate"):
         answer_ok = _answer_matches(exp, answer, reasons)
         if not answer_ok:
